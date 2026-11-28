@@ -1,0 +1,13 @@
+# 打包产物与中间目录
+build/
+dist/
+*.spec.bak
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.venv/
+
+# 运行时产物
+*.log
+logs/

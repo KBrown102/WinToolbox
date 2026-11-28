@@ -1,0 +1,25 @@
+{
+  "id": "steam_accel",
+  "name": "Steam 商城加速",
+  "icon": "🎮",
+  "version": "2.3.0",
+  "category": "网络",
+  "summary": "同原理加速 Steam 商城 / 社区 / CDN，解决商店打不开、社区加载慢。",
+  "detailDesc": "同原理加速 Steam 商城 / 社区 / CDN：DoH 解析真实 IP、测速、写 hosts。与 GitHub 加速域名互不重叠，可同时启用互不影响。",
+  "ui": "gui.accel_ui",
+  "order": 4,
+  "section": "steam_accel",
+  "detail": "accel",
+  "statusKind": "accel",
+  "managerKey": "steam",
+  "hasManager": true,
+  "standalone": true,
+  "isolate": true,
+  "permissions": ["net", "hosts", "admin"],
+  "exclusive": ["tcp:127.0.0.1:443", "tcp:127.0.0.1:80"],
+  "defaults": {
+    "enabled": false,
+    "refreshMinutes": 10,
+    "mode": "direct"
+  }
+}

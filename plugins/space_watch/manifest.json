@@ -1,0 +1,25 @@
+{
+  "id": "space_watch",
+  "name": "后台低空间预警",
+  "icon": "🛰",
+  "version": "2.3.0",
+  "category": "系统",
+  "summary": "常驻检查磁盘剩余空间，低于阈值时托盘提醒（带 6 小时冷却）。",
+  "detailDesc": "常驻检查磁盘剩余空间，低于阈值时托盘提醒（带 6 小时冷却）。",
+  "ui": "ui.py",
+  "order": 1,
+  "section": "space_watch",
+  "detail": "space",
+  "statusKind": "space",
+  "hasManager": true,
+  "standalone": true,
+  "isolate": false,
+  "permissions": ["tray", "disk"],
+  "exclusive": [],
+  "defaults": {
+    "enabled": false,
+    "thresholdGB": 15,
+    "intervalMinutes": 30,
+    "lastAlertAt": 0
+  }
+}

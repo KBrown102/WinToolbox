@@ -1,0 +1,824 @@
+# Windows 系统优化工具箱 (WinToolbox)
+
+一个使用 **Python 3 + tkinter** 编写的 Windows 系统优化工具，功能对标「腾讯电脑管家」的核心子集：
+内存清理、磁盘垃圾清理、进程管理、应用卸载、文件解锁与安全粉碎、开机启动项管理；
+并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速** 与 **Steam 商城加速** 四个常驻组件。
+
+> **当前版本 v2.9.0.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
+> - v2.0：深色**玻璃拟态（毛玻璃 + 圆角卡片）**界面、导航与程序图标全面接入真实 .ico 图标、
+>   列表项支持**右键菜单**、进程/应用列表显示**真实程序图标**、**PyInstaller 单文件 exe**；
+> - v2.1：新增**右下角系统托盘**（CPU/内存占用显示、内存清理、开机自启、退出）、**无边框窗口**
+>   （自绘标题栏按钮）、**单实例运行**（重复启动唤起已有窗口）、**组件中心页**（后台低空间预警 +
+>   项目便签配置）、**项目便签（笺签 · 项目架）**——复刻 desk-shelf 的卡片式项目文件管理器，
+>   支持多目录便签窗口、AI 介绍与完成度、JSON 导出、变化提醒、贴角/磁吸/折叠/置顶；
+> - v2.4 / v2.5：**组件插件化**（`plugins/` 一套 manifest + 后台契约 + 界面契约，新增工具像装 app
+>   一样丢目录进来，详情页交给插件自己的 `ui.py`），并支持 `WinToolbox.exe --app <id>` 只开一个组件；
+> - v2.6：**进程管理页去掉切页卡顿**——不再逐进程取挂起状态、列表分两段上屏（先出列表再补 CPU）、
+>   行对象池 + 增量刷新 + 图标按 exe 复用（实测切页 1.7 秒 → 0.2 秒，主线程停顿 511 ms → 54 ms，见 8.3）；
+> - v2.7：**应用卸载页套用同一套做法**（`gui/row_pool.py` 抽成两页共用的行对象池）——切页不再重读
+>   注册表、行 iid 改用注册表键（刷新后选中不丢）、图标改成第二段补、搜索合并 120 ms（见 8.4）；
+> - v2.8：**内存页把口径摊开**——新增「已缓存待机 / 空闲内存」两栏；一键清理改成分别报「工作集摘除」和
+>   「可用内存变化」；新增**清空待机列表（深度）**按钮，就是电脑管家「内存临时垃圾」对应的动作（见 8.5）；
+> - v2.8.1：**修冻结版组件详情页加载失败**——插件此前从 `%TEMP%\_MEIxxxx` 里读，临时目录被清理
+>   （管家清垃圾、父进程被强杀）之后就找不到 `ui.py`；现在插件同步到 `%APPDATA%\WinToolbox\plugins`
+>   再加载；同时把 `modules\`、`gui\` 下所有模块都作为 hidden-import 打进包（插件里的 import
+>   静态分析扫不到，`modules.space_monitor` 之前就漏了，冻结版详情页会 ImportError）。见 8.6。
+> - v2.9：**版本号 + 自动更新 + 正式安装包**——版本号单点放在 `modules\appinfo.py`（标题、exe 资源、
+>   安装包名都从这里取）；标题栏新增「检查更新」，启动后按间隔静默查 GitHub Releases，发现新版本
+>   把按钮点亮成「有新版本 x.y.z」，点进去能看发布说明、下载、校准 sha256、静默安装；
+>   打包拆成**便携单文件 / 目录版 / 安装包**三种（安装包走 Inno Setup，带开始菜单、桌面图标开关、
+>   控制面板卸载项，用户配置留在 `%APPDATA%\WinToolbox` 不删）。见 8.7、8.8、10。
+
+- 全部功能均为**本机离线实现**，不联网、不上传任何数据（AI 汇总仅在显式配置 API Key 后才会联网）；
+- 依赖极少（`psutil` + `pillow` + `pystray` + `tkinterdnd2`），开箱即用；
+- 所有危险操作（结束进程、删除垃圾、粉碎文件）都有**保护名单 / 二次确认 / 明细日志**。
+
+---
+
+## 1. 环境要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | Windows 7 SP1 / 8 / 8.1 / 10 / 11（64 位或 32 位） |
+| Python | 3.8 及以上（推荐 3.10 ~ 3.12），安装时务必勾选 **Add Python to PATH** |
+| 图形库 | tkinter —— Python 官方安装包自带，无需单独安装 |
+| 第三方依赖 | `psutil`（核心）、`pillow`（图标/托盘绘制）、`pystray`（系统托盘）、`tkinterdnd2`（文件粉碎页拖拽） |
+| 权限 | 普通用户可运行；**部分功能需要管理员权限**（见第 4 节） |
+
+> 若 `import tkinter` 报错，说明安装 Python 时取消了 `tcl/tk` 组件，重新运行 Python 安装程序勾选
+> `tcl/tk and IDLE` 即可。缺 `pystray` / `pillow` 时程序仍可运行（托盘与部分图标能力降级），
+> 缺 `tkinterdnd2` 时仅文件粉碎页拖拽不可用。建议执行 `pip install -r requirements.txt` 装齐。
+
+## 2. 安装与启动
+
+### 方式零：安装包（正式上线形态）
+
+双击 `dist\WinToolbox-Setup-<版本>.exe`，跟着向导走（简体中文）。装完开始菜单和桌面（可选）都有入口，
+控制面板能卸载；默认装到 `Program Files\WinToolbox`，需要管理员。详见 8.8。
+
+### 方式一：一键启动脚本（推荐）
+
+双击项目根目录下的 `run.bat`。脚本自动检查 Python 3.12（回退系统 python）、自动安装缺失依赖，然后启动程序。
+
+### 方式二：命令行手动启动
+
+```bat
+cd /d <本目录>
+python -m pip install -r requirements.txt
+python main.py
+```
+
+### 方式三：以管理员身份运行（推荐用于垃圾清理/启动项管理）
+
+右键 `run.bat`（或 `python.exe`）→「以管理员身份运行」；
+也可先以普通权限启动，再点击界面右上角的「**以管理员身份重启**」按钮自动提权。
+
+### 方式四：只开一个组件（独立窗口）
+
+双击项目根目录的四个启动脚本之一，或者直接命令行：
+
+```bat
+启动_项目便签.bat           :: 只开项目便签
+启动_后台低空间预警.bat     :: 只开后台上报预警
+启动_GitHub加速.bat        :: 只开 GitHub 加速（自动申请管理员）
+启动_Steam商城加速.bat      :: 只开 Steam 加速（自动申请管理员）
+
+python main.py --app shelf            :: 等价命令行写法
+WinToolbox.exe --app steam_accel      :: 打包后的 exe 同样支持
+```
+
+组件 id 就是 `plugins/` 下的目录名；不带 `--app` 时仍是完整工具箱。
+独立窗口有自己的单实例锁（`WinToolbox.App.<id>`），可以和完整工具箱同时运行，
+配置都读写同一份 `%APPDATA%\WinToolbox\config.json`。
+
+## 3. 功能一览
+
+| 标签页 | 主要能力 | 关键实现 |
+| --- | --- | --- |
+| **内存清理** | 查看物理内存/使用率/已缓存待机/空闲内存/Top 内存进程；一键清空进程工作集（分别报「工作集摘除」与「可用内存变化」）；**清空待机列表（深度）**；释放系统文件缓存 | `psapi.EmptyWorkingSet` / `NtSetSystemInformation(MemoryPurgeStandbyList)` / `pdh.dll` 计数器 / `SetSystemFileCacheSize` |
+| **垃圾清理** | 扫描 11 类系统与软件临时目录（用户临时文件、系统 Temp、Windows 更新缓存、日志、错误报告、崩溃转储、缩略图缓存、INetCache、Edge/Chrome 缓存等）；勾选后批量清理 | `os.walk` 统计 + 逐文件删除，保留目录结构 |
+| **进程管理** | 枚举全部进程（PID/名称/CPU/内存/状态/用户/路径），支持关键字过滤、查看详情、结束进程（优雅 terminate / 强制 kill）、挂起与恢复；列表用**行对象池 + 增量刷新**，切页不再卡顿（见 8.3） | `psutil` + 系统关键进程保护名单 |
+| **应用卸载** | 读取 HKLM/HKLM32/HKCU 三条 Uninstall 注册表分支，列出已安装程序（名称/版本/发行商/大小/安装日期）；一键调起官方卸载程序、可选静默卸载、打开安装目录；列表同样用**行对象池 + 增量刷新**（见 8.4） | `winreg` + `MsiExec /I→/X` 自动改写 |
+| **文件粉碎** | ①**占用检查**：用 Windows 重启管理器（Restart Manager）查出占用文件的进程；②**解除占用**：RmShutdown 关闭占用程序；③**安全粉碎**：1~7 轮随机数据覆写 + 截断 + 随机改名 + 删除；支持把文件 / 文件夹**直接拖进页面**添加到列表 | `rstrtmgr.dll` + `secrets` 随机覆写 + `tkinterdnd2` |
+| **启动项** | 枚举注册表 Run/RunOnce（HKCU/HKLM/32 位视图）与用户/公共启动文件夹；**可逆禁用**（原文备份）、启用、永久删除、新增启动项 | `winreg` + 本地备份目录 |
+| **组件中心** | **卡片化组件列表 + 卡片内嵌滑块开关**：四个组件（后台低空间预警、项目便签、GitHub 加速、Steam 商城加速）以卡片展示，开关**默认关闭**，开启 / 关闭**即时保存生效**（写入 `%APPDATA%\WinToolbox\config.json`）；**点击卡片进入该组件的详细配置页**（页面可滚动，配置项完整可见可操作） | `space_monitor` + `project_scanner` + `ai_summarize` + `net_accel` |
+
+系统托盘（右键图标）：显示主窗口 / 隐藏到托盘 / **显示 CPU/内存占用**（图标数值 + 底部内存条）/
+开机自启开关 / 内存清理 / 退出程序。关闭主窗口默认最小化到托盘，托盘图标双击可重新打开。
+
+## 4. 权限说明
+
+| 功能 | 普通用户 | 管理员 |
+| --- | --- | --- |
+| 内存清理（工作集） | 可清理自己与部分其它进程 | 可清理更多进程 |
+| 清空待机列表（深度） | 无效（NTSTATUS 报错） | 有效（需管理员令牌） |
+| 释放系统文件缓存 | 无效 | 有效（需 `SeIncreaseQuotaPrivilege`） |
+| 清理用户临时目录/浏览器缓存 | 可用 | 可用 |
+| 清理系统 Temp / Windows 更新缓存 / 系统日志 | 大量文件被跳过 | 可用 |
+| 进程管理 | 只能结束自己的进程 | 可结束更多进程（系统关键进程始终禁止） |
+| 应用卸载 | 可卸载当前用户程序 | 可卸载全机器程序 |
+| 文件解锁/粉碎 | 只能处理自己有权限的文件 | 可处理更多文件 |
+| 启动项 HKCU | 可用 | 可用 |
+| 启动项 HKLM / 公共启动文件夹 | 失败并给出提示 | 可用 |
+| 项目便签扫描 / 低空间预警 | 可用 | 可用 |
+
+## 5. 安全设计
+
+1. **系统关键进程保护**：`system`、`smss.exe`、`csrss.exe`、`winlogon.exe`、`services.exe`、
+   `lsass.exe`、`svchost.exe`、`dwm.exe` 等以及 PID 0/4 一律禁止结束，界面会直接拒绝并提示。
+2. **垃圾清理只删文件、不删目录结构**，且只覆盖系统与软件临时目录，绝不涉及文档/图片/下载等个人资料；
+   被占用的文件自动跳过并计入「跳过」明细，不会强删。
+3. **粉碎不可逆**：界面以红色文字警示，执行前需二次确认，并在执行后输出成功/失败/释放空间明细。
+4. **启动项禁用可逆**：注册表项被移入 `HKCU/HKLM\SOFTWARE\WinToolbox\DisabledStartup` 备份键，
+   启动文件夹项移入 `%LOCALAPPDATA%\WinToolbox\DisabledStartup\`，随时可一键还原。
+5. **界面不卡死**：所有耗时操作（扫描、清理、AI 汇总）都在后台线程执行，通过事件队列回传进度，
+   主线程只做界面刷新。
+6. **单实例运行**：重复启动不会开第二个窗口，而是唤起已有实例；跨权限（普通 vs 管理员）时提示
+   从托盘图标打开。
+7. **AI 汇总默认关闭**：只有显式填写 API Key 并启用后才会联网调用，失败自动回退本地启发式。
+
+## 6. 项目结构
+
+```
+WinToolbox/
+├─ main.py                      # 程序入口（DPI 适配 + 单实例 + 流守卫 + 启动主窗口）
+├─ run.bat                      # 一键启动脚本（自动检查/安装依赖）
+├─ 启动_项目便签.bat            # 只开一个组件的启动脚本（四个组件各一个，见 2. 方式四）
+├─ 启动_后台低空间预警.bat
+├─ 启动_GitHub加速.bat          # 加速器需要管理员，脚本会自己弹 UAC
+├─ 启动_Steam商城加速.bat
+├─ build.bat                    # 一键打包脚本（py -3.12 + PyInstaller，内部调 tools\build_exe.py，默认出便携版+目录版）
+├─ tools/
+│  ├─ build_exe.py              # 打包入口：--mode portable|onedir|both，自动为 modules\、gui\ 下所有模块补 --hidden-import（见 8.6、10）
+│  ├─ build_installer.py        # 把目录版打成安装包：找 ISCC，调 tools\installer\WinToolbox.iss（见 8.8、10）
+│  ├─ bump_version.py           # 改版本号：同步 appinfo.py 与 version_info.txt（见 8.7）
+│  └─ installer/
+│     ├─ WinToolbox.iss         # Inno Setup 脚本（开始菜单、桌面图标开关、卸载项、保留用户配置）
+│     └─ ChineseSimplified.isl  # 官方简体中文语言包（Inno 自带语言目录里没有）
+├─ requirements.txt             # 依赖清单（psutil / pillow / pystray / tkinterdnd2）
+├─ selftest.py                  # 命令行自检（10 项功能验证，不弹窗）
+├─ WinToolbox.spec              # PyInstaller 配置（可用 spec 替代命令行打包）
+├─ README.md                    # 本文件
+├─ assets/                      # 程序与导航图标：app.ico（多尺寸）、app_256.png、icons/nav_*.png
+├─ plugins/                     # 组件插件（每个目录一个组件，见 8.2）
+│  ├─ space_watch/              # manifest.json + component.py + ui.py（低空间预警）
+│  ├─ shelf/                    # 项目便签（同样三件套）
+│  ├─ github_accel/             # GitHub 加速（界面共用 gui/accel_ui.py）
+│  └─ steam_accel/              # Steam 加速（同上）
+├─ modules/                     # 业务逻辑层（与界面完全解耦，可单独调用）
+│  ├─ common.py                 # 权限判断、字节格式化、打开目录、提权
+│  ├─ memory_cleaner.py         # 内存状态 / 内存明细计数器（待机·空闲·已修改页）/ 工作集清理 / 清空待机列表 / 文件缓存释放
+│  ├─ disk_cleaner.py           # 清理目标枚举 / 扫描 / 清理
+│  ├─ process_manager.py        # 进程枚举 / 详情 / 结束 / 挂起恢复
+│  ├─ app_uninstaller.py        # 已安装程序枚举 / 卸载命令拼装 / 调起卸载
+│  ├─ file_shredder.py          # 占用查询 / 解除占用 / 多轮覆写粉碎
+│  ├─ startup_manager.py        # 启动项枚举 / 禁用 / 启用 / 删除 / 新增
+│  ├─ icon_extract.py           # 真实程序图标提取与缓存
+│  ├─ paths.py                  # 源码 / 冻结两种运行形态的路径定位
+│  ├─ tray.py                   # 系统托盘（图标 + 菜单 + CPU/内存占用绘制）
+│  ├─ single_instance.py        # 进程单例锁（命名事件，跨权限识别）
+│  ├─ autostart.py              # 开机自启（注册表 Run 项读写）
+│  ├─ space_monitor.py          # 后台低空间预警（轮询 + 冷却）
+│  ├─ net_accel.py              # GitHub / Steam 加速（直连 IP / 分片转发 / 证书模式 三模式 + hosts 标记块 + 线路自愈 + FastGithub 接管）
+│  ├─ project_scanner.py        # 项目扫描（desk-shelf 逻辑移植，多目录支持）
+│  ├─ ai_summarize.py           # AI 汇总（OpenAI 兼容接口，失败抛错由调用方回退）
+│  ├─ plugins_host.py           # 组件插件宿主：扫描 plugins/、校验 manifest、按契约创建后台对象
+│  ├─ appinfo.py                # 版本号单点（__version__ / APP_VERSION / 产品名 / 发布方），别的文件都从这里取
+│  ├─ updater.py                # 更新逻辑：查 GitHub Releases、挑安装包、断点写盘 + sha256 校验、静默安装、检查节奏配置
+│  └─ settings.py               # 组件配置持久化（JSON，默认值合并 + 插件默认值注册）
+├─ gui/                         # 界面层
+│  ├─ base.py                   # 后台任务调度 + 通用控件（表格/日志）
+│  ├─ row_pool.py               # 行对象池（进程页 / 卸载页共用：行复用、增量改值、分批上屏）
+│  ├─ theme.py                  # 玻璃拟态主题：配色、毛玻璃窗口、圆角、字体
+│  ├─ widgets.py                # 自绘控件：圆角卡片、玻璃面板、扁平按钮、图标表格
+│  ├─ frameless.py              # 无边框窗口（拖动 / 边缘缩放 / 最大化）
+│  ├─ window_controls.py        # 自绘标题栏按钮（最小化 / 最大化 / 关闭）
+│  ├─ main_window.py            # 主窗口（七个标签页 + 托盘 + 组件生命周期）
+│  ├─ tab_memory.py             # 内存清理页
+│  ├─ tab_disk.py               # 垃圾清理页
+│  ├─ tab_process.py            # 进程管理页
+│  ├─ tab_uninstall.py          # 应用卸载页
+│  ├─ tab_shredder.py           # 文件粉碎页
+│  ├─ tab_startup.py            # 启动项页
+│  ├─ tab_widgets.py            # 组件中心页（v4：卡片与详情页都由 plugins/ 的 manifest 驱动，页面交给插件自己的 ui 模块）
+│  ├─ plugin_page.py            # 插件界面上下文 PageContext（配置读写 / 后台对象 / 状态栏 / 页面变量）
+│  ├─ toggle_switch.py          # 滑块开关控件（插件界面也能复用，避免循环导入）
+│  ├─ accel_ui.py               # GitHub / Steam 加速的共用界面（两个插件用 ui=gui.accel_ui 引用）
+│  ├─ single_app.py             # `--app <id>` 单组件独立窗口
+│  ├─ update_dialog.py          # 检查更新窗口（更新源、自动检查、发布说明、下载进度、跳过此版本）
+│  └─ shelf.py                  # 项目便签小组件（v5：圆角玻璃卡 + 全部项目滚动 + 整卡 hover/按下反馈 + 托盘并入主托盘）
+├─ tools/
+│  ├─ make_assets.py            # 生成 .ico 与导航图标
+│  ├─ version_info.txt          # exe 版本资源（当前 2.9.0.0，无 BOM）
+│  └─ verify/                   # 冒烟脚本与性能探头（smoke_*、probe_*、e2e_*，见 7. 与 8.3）
+├─ img/wintoolbox_shot.png      # 界面截图（用于使用说明文档）
+├─ dist/WinToolbox.exe          # 便携版（单文件，直接跑）
+├─ dist/WinToolbox/             # 目录版（安装包的原料，启动快、不依赖 %TEMP% 解压）
+├─ dist/WinToolbox-Setup-*.exe  # 安装包（Inno Setup 产出）
+└─ build/                       # PyInstaller 中间产物（可整目录删除）
+```
+
+## 7. 自检
+
+```bat
+python selftest.py
+```
+
+覆盖 10 项：通用工具函数、内存读取、磁盘垃圾扫描、进程枚举、已安装程序读取、启动项读取、
+文件粉碎、文件占用查询与读写检查、证书模式基建（CA 与站点证书）、FastGithub 占用检测。
+全部 PASS 说明核心功能正常。
+
+界面与插件的冒烟脚本（可选，都在 `tools\verify\`）：
+
+```bat
+python tools\verify\smoke_插件骨架.py     :: manifest 扫描、契约字段、卡片生成、四种详情页
+python tools\verify\smoke_插件容错.py     :: manifest 缺失/坏 JSON/缺字段/id 重复
+python tools\verify\smoke_组件详情页.py   :: 四个插件页面按 manifest 的 ui 构建 + 状态刷新 + 不落盘
+python tools\verify\smoke_单组件模式.py   :: `--app <id>` 每个组件都能独立起窗、关窗释放
+python tools\verify\smoke_进程页刷新.py   :: 进程页行对象池：行复用、增量改值、筛选离场/搬回、图标按 exe 复用
+python tools\verify\smoke_卸载页刷新.py   :: 卸载页行对象池：稳定 iid、选中不丢、图标第二段补、搜索合并
+python tools\verify\smoke_内存页.py       :: 内存页：两段口径显示、计数器失败兜底、清理/待机日志文案
+python tools\verify\smoke_内存口径.py     :: 内存口径核对：可用 = 待机 + 空闲、两个 API 数值一致
+python tools\verify\smoke_插件缓存.py     :: 插件缓存在用户目录：删掉临时解压目录后仍能取到插件与 ui 模块
+python tools\verify\smoke_更新检查.py     :: 更新逻辑 38 项：版本比较、挑安装包、本地假 API 解析、sha256/体积/取消、检查节奏、配置落盘
+python tools\verify\smoke_更新弹窗.py     :: 更新弹窗 26 项：三种结果态、进度、按钮开关、跳过版本、标题栏按钮改文案
+```
+
+## 8. 组件中心：项目便签使用说明
+
+项目便签（笺签 · 项目架）复刻 desk-shelf 的卡片式项目文件管理器，并在其基础上扩展：
+
+| 能力 | 说明 |
+| --- | --- |
+| 多目录便签 | 每个扫描根目录一个独立便签窗口，根目录的**直接子文件夹**视为一张项目卡片 |
+| 完成度圆环 | 卡片左侧圆环显示启发式完成度（0-100）；启用 AI 后由 AI 估算并覆盖 |
+| 卡片信息 | 项目名、一句话介绍、文件数/大小/最后修改时间、标志标签（README/.git/构建/测试/CI/资源/许可证） |
+| 交互 | 单击选中（互斥高亮）、双击打开项目目录、hover 高亮（整卡统一响应，划过内部文字不再闪烁）、按下有即时高亮反馈、标题栏任意位置（含标题文字）都可拖拽、边缘/右下角缩放 |
+| 窗口行为 | 折叠成标题栏、**默认不置顶**（点 📌 固定后置顶）、动作并入**主程序托盘**（显示/隐藏全部、立即刷新、导出清单 JSON，不再单独占一个右下角图标）、窗口间磁吸 |
+| 背景样式 | **背景透明**（deskbox 桌面小组件同款）：圆角边框外不再是矩形色块，桌面壁纸直接透出 |
+| 对齐吸附 | 拖拽时**上下左右/中心自动对齐**（x、y 方向独立吸附，阈值 24px）；靠近对齐位置时在两窗相邻边界显示**灰色半透明提示条**（跟随拖拽实时移动，松手消失） |
+| 悬浮提示 | 标题超长截断时鼠标悬浮显示完整目录名，提示气泡**跟随鼠标位置**（不再固定左上角） |
+| 列表滚动 | 项目卡片**全部显示**（不截断），超出窗口高度时右侧滚动条 + 鼠标滚轮滚动（鼠标在任意卡片/区域上都能滚） |
+| 便签标题 | 标题显示**扫描目录名**（名称跟随目录，重命名目录即改名，无需单独重命名）；超长目录名自动截断，**鼠标悬停显示完整目录名** |
+| 窗口尺寸 | 默认展开 **280×520**，点击标题栏或 **–** 按钮收起为 **280×52**（仅剩标题栏）；标题栏高度固定 52，可拖拽右下角/边缘自定义大小 |
+| 自动扫描 | 按设定间隔自动刷新（默认 60 分钟）；每个窗口右上角 ↻ 可单独刷新 |
+| AI 介绍与完成度 | OpenAI 兼容接口（endpoint/model/key/JSON 模式），失败自动回退启发式，不配置则完全离线 |
+| 导出 | 手动导出项目清单 JSON（弹保存对话框）；可配置自动导出路径，每次扫描后写入 |
+| 变化提醒 | 与上次扫描对比，新增/移走项目时托盘通知 + 状态栏提示 |
+| 贴右下角 | 开启后扫描完成自动把便签窗口贴到屏幕右下角（多窗口逐级错开） |
+
+配置入口：主窗口「组件中心」页 → 点击**项目便签卡片**进入详细配置页。组件开关**默认关闭**（首次安装不会自动启动后台组件），在卡片上开启后即保存并生效；**扫描路径在详情页添加 / 移除后即时保存生效**（无需再点保存）。未配置扫描路径时便签不会启动，
+卡片与详情页都会明确提示。配置保存在 `%APPDATA%\WinToolbox\config.json`。
+
+## 8.1 组件中心：GitHub / Steam 商城加速
+
+两个加速组件（**GitHub 加速**、**Steam 商城加速**）用于解决「GitHub 打不开 / clone 慢 / 头像不显示」和
+「Steam 商城打不开 / 社区与 CDN 加载慢」问题。原理对标开源工具 FastGithub，提供三种加速方式，
+在组件详情页「加速方式」里选择并点「应用方式」即时生效：
+
+| 方式 | 做法 | 适用 |
+| --- | --- | --- |
+| **直连 IP** | DoH 解析候选 IP → 真实 HTTPS 请求校验（状态码 ≥400 视为不可用）→ 取最快 2 个写 hosts（同域名多行，首个失效自动落到下一行） | 只想改 hosts、不想占端口 |
+| **分片转发** | 域名指向 `127.0.0.1`，由本机把客户端 TLS 首包按实测有效的切法分段发送（1 字节切开 / 16 段 / 4 段 / SNI 前切 / 整包直发），按 SNI 匹配的封锁拿不到完整握手就放行 | 遇到 SNI 封锁期直连 IP 打不开时；证书仍是源站真实证书 |
+| **证书模式** | 本机 CA 当场为该域名签发证书给客户端，向上游连接**不带 SNI**，真实域名不出本机 | 要 FastGithub 那种稳定度；需先装根证书 |
+
+三种方式共用的校验规则：**只有能拿出正确内容、并且真取到 2xx/3xx 响应的线路才算可用**。
+只验“握手能成”会把返回默认证书的 CDN 通用节点放进来，浏览器随即报证书不匹配——这正是“开着却打不开”的常见来源。
+切法不写死：同一域名在不同时段要的切法不一样（实测同一 IP 早上 1 字节切分能过、下午必须切 16 段），
+所以每种切法都会试、试通一个就记住（按域名 + 按线路各记一份），后续连接直接走对的组合。
+证书模式的判据不同：不看切法，只看这条线路**不带 SNI 能否连上、证书域名对得上**。
+
+### 证书模式是怎么做的
+
+1. 首次启用时在 `%APPDATA%\WinToolbox\ca\` 生成一张 RSA-2048 的根证书（CN `WinToolbox Local CA`，10 年有效）；
+2. 每个域名来访时当场签发一张只含该域名 SAN 的站点证书（365 天，签名方是本机 CA），存在 `ca\leaf\<域名>.pem`；
+3. 客户端到本机是 TLS 1.2/1.3 正常握手（它看到的是本机签的证书），本机到上游则是**不带 SNI** 的连接——
+   封锁侧看不到域名，也就无法按域名掐 TLS；
+4. 上游证书判断不依赖链校：不带 SNI 时很多边缘只回叶子证书、不下发中间证书，链必然校不过，
+   于是从证书里解出 SAN 与签发者，域名对得上、且不是自签名就认；对不上就关掉重连（二次尝试带 SNI）。
+
+### 装 / 卸根证书
+
+证书模式**必须**先把根证书装进「当前用户的受信任根证书颁发机构」，否则浏览器一律报证书无效。
+详情页「根证书」一行显示当前状态与本机指纹，右侧两个按钮：
+
+- **安装根证书**：等价于 `certutil -user -addstore Root %APPDATA%\WinToolbox\ca\WinToolbox-CA.pem`。
+  Windows 会弹一次安全警告，必须点「是」。切换加速方式时如果还没装，会先弹确认框并代为安装。
+- **卸载**：等价于 `certutil -user -delstore Root <指纹>`，卸掉后证书模式下的网页立即报证书错误，
+  要先改回直连 IP 或分片转发。
+
+> 代价说清楚：装了这张 CA，本机就成为这些域名的 HTTPS 中间人。签发用的根证书私钥就在
+> `%APPDATA%\WinToolbox\ca\WinToolbox-CA.key`，只用于本机、只给 hosts 里指向 127.0.0.1 的这些域名签证书。
+> 不用了就卸载，别把这套 CA 拷给别人。
+
+### 443 被 FastGithub 占着怎么办
+
+FastGithub 监听的也是 `127.0.0.1:443/80`，和分片转发、证书模式互斥。启动时拿不到 443 会先查占用进程：
+
+- 占用者进程名含 `fastgithub` → 详情页直接写明「443 被 FastGithub（PID xxx）占用」，
+  并弹出确认框「是否结束 FastGithub 的进程、由本工具接管」；点「是」后结束进程、等端口释放（最多 8 秒）再重试一次；
+- 别的软件占着 → 写明占用进程名，hosts 保持原样，不会把域名指到死端口。
+
+接管不会动 FastGithub 的安装目录和配置，只是结束它当前的进程；下次启动 FastGithub 仍会照常占用 443，
+届时本工具同样会提示并再次接管（两者不要同时开）。
+
+公共环节：
+
+| 环节 | 做法 |
+| --- | --- |
+| 纯净 IP 解析 | **公共 DoH**（阿里 223.5.5.5 + 腾讯 doh.pub 双源）解析真实 IP，绕开被污染的系统 DNS（实测系统会把 GitHub 域名解析到 127.0.0.1） |
+| 上游校验 | 分片转发按域名做「分片握手 + 真实 GET」，只有拿到 2xx/3xx 的 IP 才排进上游表；证书模式改为「不带 SNI 连上 + 证书 SAN 对得上 + 真实 GET 2xx/3xx」。`185.199.x`（raw/头像 CDN 边缘）只给 `*.githubusercontent.com` 用，给 `github.com` 会回 500 Domain Not Found，已按域名家族隔离 |
+| 线路自愈 | 连接时按候选顺序尝试，**连不上就立刻换下一个**；首包发出后 2 秒无响应同样换线；线路半路断掉（只回半截握手）会被剔除并触发重排。转发了真实数据才留在表里 |
+| 自动刷新 | 按可配置间隔（默认 **10 分钟**）重排上游，避免“刚开启可以、过一会儿连不上” |
+| 健康探测 | 每 **60 秒**用真实 HTTPS 请求探一次主域名（GitHub 用 `github.com`、Steam 用 `store.steampowered.com`），连续 2 次失败自动换线路 |
+| 还原 | 关闭开关或点「还原 hosts」即删除自己那一块，不动其它 hosts 条目；首次写入前备份到 `%APPDATA%\WinToolbox\hosts.backup.txt`；可用 IP 缓存在 `%APPDATA%\WinToolbox\ipcache.json` |
+
+**两个加速器会不会互相影响？** 三种方式都不会：
+- **直连 IP**：域名集合零交集、各自独立 hosts 标记块、hosts 读写加全局锁 → 可同时开启，互不干扰。
+- **分片转发 / 证书模式**：占用的是 `127.0.0.1:443/80`（GitHub 另加 `22/9418`）。两个组件**不各自抢端口**，而是注册到
+  **同一个转发入口**，一个端口只 bind 一次，连接进来后按 SNI/Host 分派到对应的上游表——GitHub 的域名走 GitHub 的 IP，
+  Steam 的域名走 Steam 的 IP，停掉其中一个另一个照常工作。
+
+> 已实测：两个同时开转发时端口监听为 GitHub `22/80/443/9418`、Steam `80/443`、无冲突报错；`github.com` 与
+> `store.steampowered.com` 同时返回 200 且各自走自己的上游；停掉 Steam 后 GitHub 仍完整监听并返回 200；
+> Steam 再开回来复用同一入口、无需重新抢端口。
+>
+> 唯一真正会冲突的是**别的软件已经占着 443**（典型就是 FastGithub 自己，它监听的也是 443/80）。此时会
+> 启动失败并在详情页直接写明失败原因；若占用者就是 FastGithub，还会弹确认框问要不要结束它由本工具接管。
+> 接管是「结束进程 + 等端口释放 + 重试一次」，不改 FastGithub 的安装文件。
+>
+> 已知边界：分片转发依赖「首包分包能绕开 SNI 检测」这个前提，而这个前提会随封锁侧的检测手段变化——
+> 实测同一域名同一 IP，不同时段能通的切法不同，个别时段所有切法都不通（此时详情页会显示失败域名，
+> 60 秒一次的健康探测与 10 分钟一次的重排会自动跟上）。直连 IP 方式则始终受 SNI 封锁影响。
+>
+> 证书模式把这一层彻底绕开：真实 SNI 从不出本机，封锁侧无从匹配，稳定度接近 FastGithub。
+> 已实测（2026-11-11）：GitHub 侧 `github.com` / `api.github.com` / `raw.githubusercontent.com`
+> 三处均返回 200，上游分别走 `140.82.113.3` / `20.205.243.168` / `185.199.111.133`，连接方式都是「不带 SNI」；
+> Steam 侧 `store.steampowered.com`（`23.77.15.30`）与 `steamcommunity.com`（`23.15.140.216`）同样返回 200。
+> 代价是要往系统根证书区装一张 CA。
+
+
+## 8.2 组件插件化（P1 骨架 + P2 界面与单组件模式）
+
+组件中心里的四个组件（空间预警、项目便签、GitHub 加速、Steam 加速）不是写死在界面里的分支，
+而是 `plugins/` 下的四个插件目录：列表、开关、详情页全部由 manifest 驱动，
+代码里没有 `if key == "github_accel"` 这种判断。
+
+```
+plugins/
+├─ space_watch/     manifest.json + component.py + ui.py
+├─ shelf/           manifest.json + component.py + ui.py
+├─ github_accel/    manifest.json + component.py        （界面共用 gui/accel_ui.py）
+└─ steam_accel/     manifest.json + component.py        （同上）
+```
+
+一个组件目录里最多四样东西：
+
+| 文件 | 作用 | 必需 |
+| --- | --- | --- |
+| `manifest.json` | 名称、图标、摘要、配置段、详情页、界面模块、权限与独占资源声明 | 是 |
+| `component.py` | 后台逻辑；暴露 `create(root, hooks) -> manager` | 有后台对象时 |
+| `ui.py` | 界面；暴露 `build(page)`，也可以用 manifest 的 `ui` 指向共享模块 | 有专属界面时 |
+| `icon.png` | 卡片图标 | 否 |
+
+manifest 常用字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` / `name` / `summary` / `version` / `category` | 身份与展示信息，`id` 唯一，重复会被宿主剔除并报错 |
+| `detailDesc` | 详情页顶部的长说明（不填就用 `summary`） |
+| `order` | 卡片排序，小的在前 |
+| `section` | 配置段名，默认等于 `id`；`%APPDATA%\WinToolbox\config.json` 里同名的段就是它的配置 |
+| `detail` | 详情页归类：`space` / `shelf` / `accel` / `generic`（决定窗口默认尺寸等） |
+| `statusKind` | 卡片状态文案的取法，同上四选一 |
+| `ui` | 界面模块：`"ui.py"` 是插件目录里的文件，`"gui.accel_ui"` 这类 dotted path 是宿主共享模块；不写则自动找目录里的 `ui.py` |
+| `managerKey` | 上游管理器键（现有加速器是 `github` / `steam`），宿主据此拿到后台对象 |
+| `hasManager` | 声明有没有后台对象；false 时宿主不创建任何东西 |
+| `standalone` | 声明能不能 `--app <id>` 单开（现在四个都是 true，实际运行不做硬性限制） |
+| `isolate` | 预留给 P3：是否要隔离子进程 |
+| `permissions` | `net` / `hosts` / `admin` 这类声明，`generic` 详情页会显示 |
+| `exclusive` | 独占资源，如 `tcp:127.0.0.1:443`；写进契约是为了以后仲裁，现在仍靠原有的单例转发入口 |
+| `defaults` | 该组件的默认配置，宿主启动时注册进 `settings` |
+
+两个契约：
+
+```python
+# component.py —— 后台对象
+def create(root, hooks):
+    """hooks: low_space_alert / notify_shelf / accel_result"""
+    return SomeManager(root)          # 必须支持 apply(section) 与 stop()
+
+# ui.py —— 界面，挂进组件中心详情页或独立窗口都用它
+def build(page):
+    """page 是 gui.plugin_page.PageContext；
+    可用 page.container / section_config() / update_section() / manager() /
+    apply() / set_status() / var(name) / refresh_status() / standalone"""
+```
+
+`PageContext` 是界面唯一需要认识的东西——它不认识主窗口、也不认识组件中心页。
+所以同一份 `build(page)` 既能渲染在组件中心的详情页里，也能渲染在 `--app <id>` 的独立窗口里，
+两处只差 `page.standalone`（独立窗口没有「返回组件列表」按钮）。
+
+新增一个组件的最小步骤：建目录 → 写 `manifest.json` → 需要后台逻辑就加 `component.py` →
+需要专属界面就加 `ui.py`。不需要改 `tab_widgets.py`、`main_window.py`、`settings.py`。
+
+加载容错：manifest 缺失（目录里有 `component.py`）、JSON 写坏、缺 `id`/`name`、`id` 重复，
+都不会让程序启动失败——该组件不进列表，组件中心顶部显示一行「组件 xxx 加载失败：原因」；
+`ui.py` 加载或 `build(page)` 抛异常时，详情页就地显示错误信息，不会把整页带崩。
+以 `.` `_` 开头以及 `__pycache__` 目录一律忽略。
+
+三期进度：
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| P1 | 契约 + 宿主 + 现有四组件挂载 | 已完成 |
+| P2 | 详情页交给插件（`plugins/<id>/ui.py` 或共享模块）+ `WinToolbox.exe --app <id>` 单组件窗口 | 已完成 |
+| P3 | zip 安装/卸载、`isolate` 子进程 + IPC、本地组件商店 | 未开始 |
+
+### 单组件模式的边界（P2 已知限制）
+
+- 独立窗口只跑这一个组件的后台对象，没跑的部分（内存清理、垃圾清理、进程管理等）不在窗口里；
+- 独立窗口不带托盘：关掉窗口即停止该组件，不会缩到托盘继续跑；
+- 独立窗口与完整工具箱共用一份 `config.json`，同时改同一个组件的设置时**后写入的一方生效**
+  （写入已改成临时文件 + `os.replace`，不会读到半截 JSON）；
+- 两个加速器组件都要 443/80，完整工具箱里靠共用的转发入口互不抢端口；
+  **如果在完整工具箱里开着 GitHub 加速，又单开 Steam 加速，两边各自抢 443 会有一个失败**——
+  这种组合请只留一边。
+
+
+## 8.3 进程管理页的性能（v2.6）
+
+切到「进程管理」页时原来会顿一下，实测把原因拆开后发现是三件事叠在一起，v2.6 逐项改掉：
+
+| 原来的写法 | 代价 | 改法 |
+| --- | --- | --- |
+| `psutil.process_iter([... "status" ...])` 逐进程取状态 | Windows 上 `status` 要枚举每个进程的线程判断是否挂起，300+ 进程多花 **1.39 秒**（冷启动 1.5 秒） | 不再索要 `status`，改用 `is_running()`（328 个进程 2 ms）。状态列改为「运行中 / 已退出」；精确状态仍在「查看详情」里 |
+| 枚举 + CPU 采样 + 取图标全做完才填表 | 页面空白等 1.7 秒 | 拆两段：先枚举出**不含 CPU** 的行立刻上屏（约 0.1 秒），再采样 0.1 秒的 CPU 回填同一批行 |
+| 每次刷新 `tree.delete(*全部)` 再逐行 `insert` | 330 行整表重建约 62 ms，刷新和每敲一个筛选字符都重来一次 | 行对象池：同 `iid` 的行只改变化的单元格；筛选离场的行 `detach` 进池（上限 240 条），再出现时 `move` 搬回；插入按每批 60 行分到多个事件循环 |
+| 图标缓存键带 PID | 同一 exe 的多个进程各建一张 `PhotoImage` | 键改成 `("proc", normcase(exe))`，102 个 exe 共用 102 张图 |
+| 每次切页都 `refresh()` | 来回切一次就多枚举一次进程 | 列表数据 10 秒内有效，切回直接用；超过才刷新。输入筛选合并成 120 ms 一次 |
+
+实测（本机 347 个进程，整机主窗口内）：
+
+| 指标 | 改前 | 改后 |
+| --- | --- | --- |
+| 切到进程页到出现第一行 | 1689 ms | 130 ~ 220 ms |
+| 全部行到位 | 1689 ms | 210 ~ 410 ms |
+| 主线程最长停顿 | 511 ms | ~54 ms |
+| 切走再切回（10 秒内） | 重新枚举 1.5 秒 | 8.8 ms |
+| 330 行整表填充 | 1616 ms | 24.7 ms |
+| 同数据再刷一次 | 6.1 ms | 1.0 ms |
+| 输入筛选 5 个字符 | 21.6 ms | 0.4 ms |
+
+复测脚本在 `tools\verify\`，可以随时重跑复现上面的数字：
+
+```bat
+python tools\verify\probe_进程页整机.py         :: 真实主窗口切页：第一行/全部行/最长停顿/二次进入/CPU 采样结果
+python tools\verify\probe_进程页切页.py         :: 单页探头，同样四项
+python tools\verify\probe_进程页性能.py         :: 填充/刷新/筛选/排序的毫秒数
+python tools\verify\probe_进程页性能_cprofile.py :: 首次填充的 cProfile 热点
+python tools\verify\probe_进程枚举成本.py       :: 枚举里 status/username/exe/cpu 各自多贵（1.39 秒的来源）
+python tools\verify\probe_进程页第一段.py       :: 冷启动时枚举 + 取图标的成本
+python tools\verify\probe_进程页CPU采样.py      :: 两段式采样是否真的拿到占用值
+python tools\verify\probe_进程页图标耗时.py     :: 每个 exe 取图标多贵、去重后总共多贵
+python tools\verify\probe_进程页GIL停顿.py      :: 后台线程跑枚举时主线程会被卡多久（排除 GIL 因素）
+```
+
+已知取舍：
+
+- 状态列不再区分「挂起」和「运行」——那是 1.39 秒开销的来源，精确值在详情弹窗里仍可看到；
+- 进程数超过 240 个时，对象池会丢掉最早离场的行，这些行下次出现要重新建（可接受，重建一行约 0.2 ms）；
+- 数据有效期 10 秒：在这 10 秒内进程退出/新增不会自动反映，点「刷新进程列表」或 F5 立刻重读。
+
+
+## 8.4 应用卸载页的性能（v2.7）
+
+卸载页原来是另一套写法：`iid` 用行号、每次切页都 `refresh()` 读一遍注册表、取完图标才整表重建。
+套用 8.3 的思路后（行池抽到 `gui/row_pool.py`，进程页与卸载页共用同一个实现）：
+
+| 原来的写法 | 代价 | 改法 |
+| --- | --- | --- |
+| 每次切页都 `list_installed_apps()` | 本机读三条注册表分支 **186 ms**（后台，但每次都来一遍） | 数据 10 秒内有效，切回直接沿用；不再在建页时就读 |
+| 图标和枚举在一个任务里做完才上屏 | 取图标 **108 ms**（147/149 个有图标）又压在首屏前面 | 拆两段：注册表读完先出列表，图标取到再补进同一批行（`IconStore.from_pil` 不再缓存 `None`，图标可以后到） |
+| 行 `iid` 用 `str(index)` | 筛选一改 iid 全部错位，只能删光重建；刷新后选中丢失、滚动跳顶 | `iid` 改用注册表键（`key_path`，重复时加 `#2` 后缀）；选中、滚动都不再丢 |
+| `tree.delete(*全部)` 再逐行 `insert` | 149 行重建约 25 ms，每次刷新闪一下 | 行对象池：只改变化的单元格，离场的行 `detach` 进池，回来 `move` 搬回 |
+| 搜索框每敲一个字就重排 | 每字符一趟全表 | 合并成 120 ms 一次 |
+
+实测（本机 149 个已安装程序）：
+
+| 指标 | 改前 | 改后 |
+| --- | --- | --- |
+| 切走再切回（10 秒内） | 重读注册表 186 ms + 取图标 108 ms + 重建 25 ms | 8 ms |
+| 首次进入（列表出现） | 图标取完才出表 | 注册表读完即出表（约 0.25~0.33 秒，图标随后补） |
+| 同数据再刷一次 | 全表重建 | 只改变化单元格（毫秒级，无闪烁） |
+| 主线程最长停顿 | 37 ms | 43 ms（分 60 行一批上屏，单批更短） |
+| 刷新后的选中 / 滚动位置 | 丢失 / 跳顶 | 保留 |
+
+复测脚本：
+
+```bat
+python tools\verify\probe_卸载页整机.py       :: 真实主窗口切页：第一行/全部行/最长停顿/二次进入
+python tools\verify\probe_卸载页性能.py       :: 单页探头，同样几项
+python tools\verify\probe_卸载页两段成本.py   :: 枚举注册表与取图标各耗时多少
+python tools\verify\smoke_卸载页刷新.py       :: 行为验证 18 项（稳定 iid、选中不丢、图标第二段、搜索合并）
+```
+
+已知取舍：
+
+- 首次进入仍要读一次注册表（约 0.19 秒，在后台线程，列表会在读到后立刻出现）；
+- 数据有效期 10 秒，期间新装/卸载的程序不会自动出现，点「刷新程序列表」或 F5 立刻重读；
+- 图标取不到的程序统一用系统默认程序图标兜底，不再每轮重新尝试（`from_pil` 只在真的拿到图标时才登记）。
+
+
+## 8.5 内存清理的真实边界（v2.8）
+
+
+起因是拿本工具清过内存之后，腾讯电脑管家还是报「1 个进程存在异常 / 内存临时垃圾 建议清理」。
+把两边的动作拆开测了一遍，结论是**它们动的不是同一批内存**：本工具清的是进程工作集，管家报的是待机列表。
+
+动手前先确认本工具此前能做什么：`empty_working_sets` 走 `psapi.EmptyWorkingSet`，
+`flush_system_cache` 走 `SetSystemFileCacheSize`，**没有任何清空待机列表的调用**。
+
+实测（本机 31.8 GB，起一个吃 600 MB 私有内存的子进程做对照，脚本 `probe_内存清理口径.py`）：
+
+| 时刻 | 可用 available | 空闲 free | 待机 standby | 已修改 modified | 子进程 RSS |
+| --- | --- | --- | --- | --- | --- |
+| 基线 | 24875 MB | 1768 MB | 23042 MB | 49 MB | — |
+| 子进程吃满 600 MB | 24258 MB | 1159 MB | 23041 MB | 49 MB | 615 MB |
+| 清完它的工作集 +1s | 24257 MB | 1158 MB | 23041 MB | **656 MB** | **0 MB** |
+| +20s | 24269 MB | 1161 MB | 23044 MB | 656 MB | 0 MB |
+| 子进程退出后 | 24871 MB | 1766 MB | 23043 MB | 48 MB | — |
+
+三点结论：
+
+- 工作集摘掉的那 600 MB，落在**已修改页**（49 → 656 MB）而不是待机列表，20 秒后还挂在那儿；
+  可用内存从 24258 变成 24257，等于没涨。真正还回去是进程退出的时候。
+- `available - (standby + free) = 0`，两个口径精确相等 —— **可用内存本来就把待机缓存算在内**，
+  所以清待机不会让「可用内存」变大，只会让「已缓存」变成「空闲」。
+- 管家那条「内存临时垃圾」的量级就是待机缓存（本机 23 GB），本工具此前从没碰过它。
+
+清空待机列表补上之后（`NtSetSystemInformation` + `MemoryPurgeStandbyList`，需管理员）：
+
+| 指标 | 清理前 | 清理后 |
+| --- | --- | --- |
+| 待机 standby | 24698 MB | 28 MB |
+| 空闲 free | 4 MB | 25084 MB |
+| 可用 available | 24702 MB | 25112 MB |
+
+代价写进按钮的确认框里：文件缓存随之失效，常用程序下次打开要重新读盘；可用内存不变多，只是账面换了栏。
+
+界面上的改动：
+
+| 改动 | 说明 |
+| --- | --- |
+| 新增「已缓存待机（可回收）」「空闲内存」两栏 | 数据走 `pdh.dll` 的 `PdhAddEnglishCounterW`（英文计数器名，中文系统同样可用），读不到就给提示，不崩 |
+| 一键清理日志拆成两行 | 「工作集摘除 X MB」+「可用内存变化 Y MB」，不再用一句「可用内存增加」把工作集缩水说成内存变多 |
+| 新增「清空待机列表（深度）」按钮 | 打完前后待机/空闲对比；失败时把 NTSTATUS 打出来（多半是没有管理员权限） |
+| 内存状态四行两列、日志与进程列表左右分栏 | 加了三个字段后原布局会把日志挤出可视区，改成两列字段 + 下半区左右分栏 |
+
+复测脚本：
+
+```bat
+python tools\verify\probe_内存清理口径.py   :: 600 MB 子进程对照：RSS / 可用 / 待机 / 已修改页
+python tools\verify\probe_内存清理后续.py   :: 清理后 1/5/10/20 秒与进程退出后的去向
+python tools\verify\smoke_内存口径.py       :: 口径核对 + 清理接口字段 12 项
+python tools\verify\smoke_内存页.py         :: 内存页行为 12 项（假数据驱动）
+```
+
+已知取舍：
+
+- 「内存使用率」依旧是 `(总量 - 可用) / 总量`，可用含待机，所以清待机不会改善这个百分比，别拿它验收；
+- 清空待机列表只在管理员下有效，普通权限会返回 `0xC0000061` 一类 NTSTATUS，界面直接写明；
+- 清完之后系统会重新缓存常用文件，若紧接着看指标，待机会在几分钟内往回涨，这属正常。
+
+
+## 8.6 冻结版的插件加载（v2.8.1）
+
+症状：组件中心点开某个组件，详情页整页报
+`ValueError: 界面模块不存在: C:\Users\...\Temp\_MEI00005d102\plugins\space_watch\ui.py`。
+
+原因是 onefile 包运行时会把 `plugins/` 解压到 `%TEMP%\_MEIxxxx`，插件界面按那个路径去读。
+那个临时目录一旦被清掉（管家/清理软件扫垃圾、父进程被强杀），正在运行的程序就再也找不到 `ui.py`，
+`plugins_host.ui_module()` 的 `os.path.isfile` 校验直接抛错。
+
+v2.8.1 的两处改动：
+
+| 改动 | 说明 |
+| --- | --- |
+| 插件同步到 `%APPDATA%\WinToolbox\plugins` | 冻结运行时先把包内插件复制到用户目录（`.bundle` 令牌记 exe 修改时间与体积，换版本自动重同步），再从那里加载；插件不再依赖临时解压目录。也可以把自定义插件直接丢进这个目录 |
+| 打包补齐 hidden-import | `plugins/` 是数据打包，插件里的 `from modules import space_monitor`、`from gui.shelf import ShelfManager` 静态分析扫不到，之前 `modules.space_monitor`、`gui.shelf` 就没进包，详情页会报 `cannot import name 'space_monitor'`。现在 `tools\build_exe.py` 会把 `modules\`、`gui\` 下所有模块都加进 `--hidden-import` |
+
+插件目录查找顺序（冻结）：exe 同级 `plugins\` → `%APPDATA%\WinToolbox\plugins` → 包内解压目录。
+
+复测脚本：
+
+```bat
+python tools\verify\smoke_插件缓存.py   :: 删除临时解压目录后仍能取到插件、加载 ui 模块（16 项）
+```
+
+实测（v2.8.1 冻结包，真实鼠标点击）：
+
+- 组件中心 → 后台低空间预警详情页：正常渲染（启用开关、C:\ 剩余 29.7 GB 15%、阈值 15 GB、间隔 30 分钟、立即检查、保存并应用）；
+- 组件中心 → 项目便签详情页：正常渲染（扫描路径两条、间隔 60 分钟、AI 接口配置、导出）；
+- `WinToolbox.exe --app space_watch` / `--app shelf` 单组件窗口：各自独立起窗，内容与详情页一致。
+
+仍未解决的一点：静态资源（`assets\`）同样在 `_MEIxxxx` 里，只是启动时就加载进内存了，运行中被清掉不影响已有界面；
+但如果清理发生在程序启动瞬间，进程会直接起不来。v2.9 的**安装包改用目录版**（onedir），整份程序解压到安装目录，
+没有 `_MEIxxxx`，这类问题在安装版上不存在；**便携单文件版**还是这个老样子，介意的话用安装包，或把 exe 目录加进清理软件白名单。
+
+
+## 8.7 版本号与自动更新（v2.9）
+
+版本号只写一处：`modules\appinfo.py` 的 `__version__`（当前 `2.9.0.0`）。标题栏、托盘提示、
+exe 文件属性、安装包文件名都从这里取，不再各写各的。
+
+改版本用脚本同步（别手改两处）：
+
+```bat
+python tools\bump_version.py 2.9.1
+```
+
+它会把 `modules\appinfo.py` 的 `__version__` 和 `tools\version_info.txt` 的 `filevers/prodvers/FileVersion/ProductVersion`
+一起改成 `2.9.1.0`（`version_info.txt` 写成无 BOM，PyInstaller 才不报错）。
+
+更新源是 GitHub Releases 的 `latest` 接口，公开仓库不需要 token（未登录限流 60 次/小时）。界面上填的是 `账号/仓库`，
+例如 `wildcode/WinToolbox`，存在 `%APPDATA%\WinToolbox\config.json` 的 `update` 段：
+
+| 键 | 作用 |
+| --- | --- |
+| `repo` | `账号/仓库`；留空就是"不检查" |
+| `auto` | 启动后是否静默检查 |
+| `interval_hours` | 间隔小时数，夹在 1~720；默认 24 |
+| `last_check` | 上次检查时间戳（unix 秒），用来判断够没够间隔 |
+| `skipped` | 「跳过此版本」记下的版本号，自动检查不再提示 |
+
+流程：启动后 1.8 秒起一次性静默检查 → 有新版本就把标题栏「检查更新」改成「有新版本 x.y.z」并点亮，
+状态栏提示，托盘也发一条通知，**不弹窗**；点进去是「版本与自动更新」窗口，显示目标版本、安装包名与体积、
+发布时间、完整发布说明，可以「下载并安装」或「跳过此版本」。
+
+下载走 `urllib` 流式写 `.part`，边下边报百分比；写完先核对 Content-Length，再核对 release 资产里的
+`sha256:` 摘要，两项都对才改名成正式文件，然后 `subprocess` 起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），
+本程序先退出。任一环节失败都保留原状态、弹错误、可重试，不留半截文件。
+
+挑安装包靠文件名打分：含 `setup`/`installer`/`安装` 加 2 分，含 `wintoolbox` 加 1 分，排除 `portable`/`onefile`/
+`.sha256`/`.sig`/`checksum`，只收 `.exe`。所以发布时**安装包必须叫 `WinToolbox-Setup-<版本>.exe`**，
+否则会提示「新版本里没找到安装包」。
+
+复测：
+
+```bat
+python tools\verify\smoke_更新检查.py   :: 38 项（本地假 GitHub API + 假安装包，不联网）
+python tools\verify\smoke_更新弹窗.py   :: 26 项（三种结果态、进度、按钮、跳过、截图存档）
+```
+
+发布一个版本的顺序：
+
+1. `python tools\bump_version.py 2.9.1`；
+2. `python tools\build_exe.py --mode both`；
+3. `python tools\build_installer.py`；
+4. GitHub 建仓库 → 打 tag（`v2.9.1`）→ 发 Release，正文写更新说明（会原样显示在弹窗里）；
+5. 把 `dist\WinToolbox-Setup-2.9.1.exe` 上传成 Release 资产；需要便携版就再传 `WinToolbox.exe`；
+6. 客户端填 `账号/仓库` 保存，点「立即检查」验证一遍。
+
+版本比较按四段数字逐段比：`v2.9.1`、`2.9.1.0`、`2.9` 都能解析，非数字段直接截断，不会因为 tag 写法不同误判。
+
+
+## 8.8 安装包（v2.9）
+
+`dist\WinToolbox-Setup-<版本>.exe` 是 Inno Setup 6 打的安装包，装的是目录版：
+
+- 默认装到 `C:\Program Files\WinToolbox`（`PrivilegesRequired=admin`，需要管理员）；
+- 开始菜单建「Windows 系统优化工具箱」和「卸载 Windows 系统优化工具箱」；
+- 桌面图标是可选任务（默认不勾）；
+- 控制面板 → 程序和功能里有一项「Windows 系统优化工具箱 2.9.0.0」；
+- 卸载只删程序目录，`%APPDATA%\WinToolbox`（配置、插件缓存、便签数据）保留；
+- 简体中文界面，语言文件是仓库里的 `tools\installer\ChineseSimplified.isl`（Inno 自带的语言目录里没有简体中文）。
+
+静默安装的参数（更新流程用的就是这个）：
+
+```bat
+WinToolbox-Setup-2.9.0.0.exe /SILENT /NORESTART /CLOSEAPPLICATIONS
+```
+
+程序里靠「exe 同级有没有 `unins000.exe`」判断自己是安装版还是便携版，弹窗版本行会写明是哪种、装在哪。
+
+实测（v2.9.0.0，本机 Administrator）：
+
+| 项 | 结果 |
+| --- | --- |
+| 静默安装到自定义目录 | 退出码 0，86.8 MB / 1077 个文件，`unins000.exe` 存在 |
+| 卸载注册项 | `HKLM\...\Uninstall\{8F3C2B7A-…}_is1` → 「Windows 系统优化工具箱 2.9.0.0」 |
+| 静默卸载 | 退出码 0，程序目录清空，注册项清空，`%APPDATA%\WinToolbox\config.json` 保留 |
+| 安装版识别 | 弹窗版本行显示「当前版本 v2.9 · 安装版（安装路径）」 |
+| 真实检查更新 | 填 `obsproject/obs-studio` → 拉到 v33.0.3、资产 `OBS-Studio-33.0.3-Windows-x64-Installer.exe` 184.8 MB、发布说明完整显示 |
+
+
+## 9. 常见问题
+
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 双击 `run.bat` 一闪而过 | 未安装 Python 或未加入 PATH。安装 Python 时勾选 Add to PATH 后重试 |
+| `ModuleNotFoundError: psutil` | 执行 `python -m pip install -r requirements.txt` |
+| 提示「未生效，请以管理员身份运行」 | 该操作需要管理员权限，右键以管理员身份运行或点击右上角提权按钮 |
+| 垃圾清理大量「跳过」 | 目标目录中存在正被程序占用的文件，或权限不足；关闭相关程序 / 提权后重试 |
+| 无法结束某进程 | 该进程属于系统关键进程（受保护）或权限不足 |
+| 卸载按钮无效 | 个别程序未在注册表登记卸载命令，可点「打开安装目录」手动处理 |
+| 启动项禁用后想恢复 | 在列表中选中显示为「已禁用」的项，点击「启用/恢复」即可 |
+| 双击程序没反应 | 程序已在运行（单实例）。从右下角托盘图标打开；跨权限实例请先关闭另一权限的实例 |
+| 托盘图标不出现 | 未安装 `pystray`。执行 `pip install pystray` 后重启程序；程序仍可正常使用窗口模式 |
+| 便签 AI 不生效 | 需在组件中心勾选「AI 介绍与完成度」并填写 API Key；接口失败会自动回退启发式并在状态栏提示 |
+| 便签窗口不见了 / 打不开 | 便签只在**配置了扫描路径**后启动：组件中心 → 项目便签卡片 → 详情页添加至少一个扫描路径并保存；从主程序托盘菜单可显示/隐藏全部便签 |
+| 组件中心详情页报「界面模块不存在 …\_MEIxxxx…\ui.py」 | v2.8.1 已修：插件改从 `%APPDATA%\WinToolbox\plugins` 加载，不再读临时解压目录。还看到这条说明跑的是旧版 exe；新版里该文案会补一句「关闭所有 WinToolbox 进程后重新打开即可恢复」 |
+| 主窗口被桌面图标遮挡点不到 | 从托盘双击图标或重复启动即可唤起，程序会自动把窗口提到最上层；若仍被遮挡，可能是桌面图标所在的 Explorer 异常，重启资源管理器（任务管理器 → Windows 资源管理器 → 重新启动）即可恢复 |
+| GitHub 加速开了一会儿还是打不开 | **直连 IP 模式**下这是 **GFW 对直连 IP 的 SNI 渐进封锁**（IP 没变，TCP 通但 TLS 被掐）：每 10 分钟自动重测换 IP，也可把刷新间隔调短或点「测速并应用」。**分片转发模式**下已加线路自愈：连不上立刻换下一个 IP、首包 2 秒无响应换线、只回半截握手的线路会被剔除，60 秒一次真实 HTTPS 探测兜底。**证书模式**下真实域名不出本机，稳定性最好——若还打不开，先确认根证书已装（详情页「根证书」一行显示「已信任」）。若仍持续失败，看详情页状态行写的失败原因（端口占用 / 上游全挂） |
+| 证书模式下网页报「证书无效 / NET::ERR_CERT_AUTHORITY_INVALID」 | 根证书没装进系统信任库，或装了但没生效。点详情页「安装根证书」，在弹出的 Windows 安全警告上点「是」；装完刷新页面，个别浏览器需重启 |
+| 证书模式点开就提示 443 被 FastGithub 占用 | 两者都要监听 127.0.0.1:443。按提示点「是」结束 FastGithub 进程即由本工具接管；也可以先手动退出 FastGithub 再点「应用方式」 |
+| Steam 加速后社区能开、商店图片仍慢 | CDN 域名（cdn.akamai.steamstatic.com 等）解析到的 IP 可能因地区差异延迟较高，重跑「测速并应用」换更快的 IP；图片已缓存的旧标签页需刷新 |
+| 提示「无法占用 127.0.0.1:443」 | 分片转发 / 证书模式都要占 443/80，通常是 FastGithub 或其它本地代理正占着这两个端口。占用者是 FastGithub 时详情页会直接点明并给接管入口；别的软件则写明占用进程名，先退出它再点「应用方式」；组件不会把域名指到死端口，hosts 保持原样 |
+| 加速后想完全还原 | 在对应组件详情页点「还原 hosts（移除条目）」；或删除 hosts 中以 `# === WinToolbox:github 加速` / `# === WinToolbox:steam 加速` 开头的标记块（含 END 行），再用系统解析即可 |
+| 点「检查更新」提示「还没配置更新源」 | 在弹窗里填 `账号/仓库`（例如 `wildcode/WinToolbox`）后点「保存」，再点「立即检查」。留空就是不检查 |
+| 检查更新提示 403 / 限流 | GitHub 未登录接口限流 60 次/小时，等几分钟或换网络；填错仓库名会报 404 |
+| 提示「新版本里没找到安装包」 | Release 资产里要有一份 `.exe`，名字含 `setup`/`installer`，建议就叫 `WinToolbox-Setup-<版本>.exe`；只有便携版时程序不知道该装哪个 |
+| 点「下载并安装」后程序消失了 | 正常流程：校验通过后先退出本程序，再起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），装完安装程序会把新版拉起来 |
+| 改了版本号，弹窗里还是旧的 | 用 `python tools\bump_version.py x.y.z` 同步 `appinfo.py` 与 `version_info.txt`，再重新打包；只改一处不算改 |
+| 装安装包提示要管理员 | 默认装到 `Program Files`，右键安装包「以管理员身份运行」；或安装时把目录改到用户可写的位置 |
+| 卸载后配置和便签数据还在 | 设计如此：只删程序目录，`%APPDATA%\WinToolbox`（配置、插件缓存、便签）保留。要彻底清就手动删这个目录 |
+
+## 10. 打包：便携版 / 目录版 / 安装包
+
+`build.bat` 锁定 Python 3.12，内部调 `tools\build_exe.py`（默认 `--mode both`），产出便携版与目录版两份。
+安装包要再跑一步 `tools\build_installer.py`。
+
+```bat
+cd /d E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox
+python -m pip install pyinstaller
+python tools\build_exe.py --mode both        :: 便携版 + 目录版
+python tools\build_installer.py              :: 目录版 → 安装包（需要 Inno Setup 6）
+```
+
+| 模式 | 产物 | 用途 |
+| --- | --- | --- |
+| `--mode portable` | `dist\WinToolbox.exe`（约 35 MB） | 单文件，发给别人直接双击跑；每次启动解压到 `%TEMP%\_MEIxxxx` |
+| `--mode onedir` | `dist\WinToolbox\WinToolbox.exe`（目录约 82 MB） | 安装包的原料；没有临时解压目录，启动快，不怕清理软件 |
+| `--mode both` | 上面两个 | 默认 |
+| `tools\build_installer.py` | `dist\WinToolbox-Setup-<版本>.exe`（约 25 MB） | 正式安装包，见 8.8 |
+
+`build_installer.py` 会依次找 `%INNO_SETUP_ISCC%`、`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`、
+`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`、`C:\Program Files\Inno Setup 6\ISCC.exe`、PATH 里的 `iscc`；
+没装就 `winget install --id JRSoftware.InnoSetup -e`。
+
+打包前先关掉所有 `WinToolbox` 进程，否则 PyInstaller 覆盖 `dist\WinToolbox.exe` 会报
+`PermissionError: [WinError 5] 拒绝访问`（托盘常驻进程不会自己退）：
+
+```powershell
+Get-Process WinToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
+```
+
+`--add-data "plugins;plugins"` 必须带上，否则 exe 里没有组件插件目录，组件中心会是空的。
+插件目录在打包后按这个顺序找：**exe 同级的 `plugins/`（优先）** → `%APPDATA%\WinToolbox\plugins`（包内那份的缓存）→ 包内解压目录。
+所以想把 exe 发给别人、只带自选组件时，在 exe 旁边放一个 `plugins` 目录即可覆盖；平时往 `%APPDATA%\WinToolbox\plugins` 丢插件也行。
+
+**别手写 `python -m PyInstaller ...` 跳过 `tools\build_exe.py`**：插件目录是数据打包，插件里的
+`from modules import space_monitor`、`from gui.shelf import ...` 静态分析扫不到，漏掉就只在冻结版报 ImportError（v2.8.1 修过一次）。
+
+打包后的 exe 同样支持单组件模式：`WinToolbox.exe --app shelf`（同一个 exe，只是窗口里只放这一个组件）。
+
+便携版的图标等静态资源通过 `modules\paths.py` 的 `resource_path()` 定位（冻结后指向 `sys._MEIPASS` 解压目录），
+日志写入 exe 同级目录，因此可放在任意路径直接运行。
+也可使用仓库内的 `WinToolbox.spec`：`py -3.12 -m PyInstaller --noconfirm WinToolbox.spec`（只出便携版）。
+
+## 11. v2.1 增强说明（相对 v2.0）
+
+| 分类 | 内容 |
+| --- | --- |
+| 系统托盘 | `modules/tray.py`：图标 + 右键菜单（显示/隐藏主窗口、CPU/内存占用显示、开机自启、内存清理、退出）；托盘图标数值显示 CPU%，底部细条显示内存占用 |
+| 无边框窗口 | `gui/frameless.py` + `gui/window_controls.py`：自绘标题栏按钮，接管拖动 / 最大化 / 最小化 / 边缘缩放 |
+| 单实例 | `modules/single_instance.py`：命名事件互斥；重复启动唤起已有窗口；跨权限实例给出可见提示 |
+| 开机自启 | `modules/autostart.py`：托盘菜单一键开关（写入/移除当前用户 Run 项） |
+| 组件中心页 | 第七个标签页「组件中心」：**卡片化组件列表 + 卡片内嵌滑块开关**，开关默认关闭、开启/关闭即时保存；点击卡片进入对应组件详细配置页（页面可滚动，配置项完整可见可操作） |
+| 后台低空间预警 | `modules/space_monitor.py`：常驻轮询最低剩余盘，低于阈值托盘提醒（6 小时冷却），可配置阈值与间隔 |
+| 项目便签 | `gui/shelf.py` + `modules/project_scanner.py` + `modules/ai_summarize.py`：复刻 desk-shelf 卡片式项目架，见第 8 节 |
+| 文件粉碎拖拽 | `gui/tab_shredder.py` + `tkinterdnd2`：支持把文件 / 文件夹直接拖进粉碎页添加到列表（含空格路径自动解析） |
+| 窗口层级修复 | `gui/frameless.py`：启动与从托盘唤起时自动提升窗口到普通窗口最前，避免被桌面图标层遮挡 |
+| GitHub 加速 | `modules/net_accel.py`：公共 DoH 双源 + 候选 IP 池 → 按域名做真实 HTTPS 请求校验 → 写入 hosts 标记块（同域名多行、首个失效落到下一行）；见 8.1 节 |
+| Steam 商城加速 | `modules/net_accel.py`：同原理加速 Steam 商城 / 社区 / CDN；DoH 给空的域名（steamcommunity / steamstatic / akamaihd）用种子池 + 借用本轮已验证 IP 的第二轮兜底补齐；见 8.1 节 |
+| 分片转发模式 | `net_accel.py`：域名指向 127.0.0.1，进程内**单一 RelayHub** 一次 bind 443/80（GitHub 另加 22/9418），按 SNI/Host 分派到各组件上游表；TLS 首包拆成 1 字节 + 30ms + 其余，不装证书、不做中间人 |
+| 加速线路自愈 | `net_accel.py`：候选顺序重试、首包 2 秒无响应换线、半截握手剔除、成功线路提队首、全挂触发重排；60 秒真实 HTTPS 健康探测 + 10 分钟定期重排 |
+| 证书模式 | `net_accel.py`：本机 CA（`%APPDATA%\WinToolbox\ca`）按域名当场签发站点证书，向上游连接不带 SNI；首包用 `MSG_PEEK` 看一眼定路由、不消费字节，服务端 TLS 直接在原 socket 上握手；详情页提供根证书安装/卸载与状态显示 |
+| FastGithub 接管 | `net_accel.py`：启动时检测 443 占用进程，占用者是 FastGithub 就弹出确认框，确认后结束其进程、轮询等端口释放（≤8 秒）再重试一次 |
+| 加速自动刷新 | `net_accel.py`：开启后按可配置间隔（默认 10 分钟）周期重测并轮换 hosts / 上游表；hosts 读写加全局锁，两加速器并发刷新互不覆盖 |
+| 便签滚动修复 | `shelf.py`：去掉 14 条截断，项目卡片全部渲染；卡片区绑定鼠标滚轮（含全部子控件），项目再多也能滑到底 |
+| 便签交互优化 | `shelf.py`：hover/按下反馈统一绑定到卡片全部子控件（划过内部不再闪烁），按下即时高亮、松开恢复 |
+| 托盘合并 | `shelf.py` + `modules/tray.py`：便签不再单独占一个托盘图标，显示/隐藏、刷新、导出并入主程序托盘菜单 |
+| 便签透明背景 | `gui/widgets.py` GlassFrame 增 `transparent_key`：便签圆角四角镂空透明（deskbox 同款），不再有矩形背景 |
+| 便签对齐吸附 | `shelf.py` snap 重构为 x/y 独立吸附（上下左右/中心对齐），拖拽逼近时在两窗边界显示灰色半透明提示条（跟随鼠标实时移动） |
+| 便签拖拽修复 | `shelf.py`：标题栏内子控件（标题文字）补绑拖拽，按在标题任意位置都能拖动窗口 |
+| 悬浮提示跟随鼠标 | `shelf.py` ToolTip 改用事件屏幕坐标定位，随鼠标出现，不再固定屏幕左上角 |
+| 组件插件化 | `modules/plugins_host.py` + `plugins/`：四个组件以插件目录挂载；P1 由 manifest 驱动卡片与详情，P2 把界面交给插件（`ui.py` 或共享模块）并支持 `WinToolbox.exe --app <id>` 单组件独立窗口；见 8.2 节 |
+| 版本资源 | `tools/version_info.txt` 升级到 2.5.0.0（v2.2 加切法自适应与真实校验；v2.3 加证书模式与 FastGithub 接管；v2.4 加组件插件化骨架；v2.5 加插件界面与单组件模式），`build.bat` 打包时写入 exe 文件版本 |
+
+## 12. 免责声明
+
+本工具直接操作系统内存、临时文件、进程与注册表，请在使用前确认操作对象。
+「文件粉碎」不可恢复，请务必确认目标文件不再需要。因误操作造成的数据丢失需自行承担。

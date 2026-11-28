@@ -1,0 +1,31 @@
+{
+  "id": "shelf",
+  "name": "项目便签",
+  "icon": "🗂",
+  "version": "2.3.0",
+  "category": "桌面",
+  "summary": "每个扫描目录一张便签窗口，卡片列出目录下项目；支持 AI 介绍、导出清单、贴角。",
+  "detailDesc": "每个扫描目录一张便签窗口，卡片列出目录下项目；可启用 AI 介绍、导出清单、贴角。",
+  "ui": "ui.py",
+  "order": 2,
+  "section": "shelf",
+  "detail": "shelf",
+  "statusKind": "shelf",
+  "hasManager": true,
+  "standalone": true,
+  "isolate": false,
+  "permissions": ["fs", "tray"],
+  "exclusive": [],
+  "defaults": {
+    "enabled": false,
+    "roots": [],
+    "intervalMinutes": 60,
+    "aiEnabled": false,
+    "aiEndpoint": "",
+    "aiModel": "",
+    "aiKey": "",
+    "aiJsonMode": true,
+    "autoExportPath": "",
+    "dockCorner": false
+  }
+}

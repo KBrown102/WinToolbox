@@ -1,0 +1,335 @@
+# -*- coding: utf-8 -*-
+"""版本检测与自动更新。
+
+数据来源是 GitHub Releases 的 `latest` 接口，不需要 token（公开仓库够用）。
+
+流程：
+    1. `check(repo)`              读 releases/latest，挑出安装包资产
+    2. `is_newer(latest, current)` 四段版本号逐段比大小
+    3. `download(asset, dest)`     流式下载到 %TEMP%\\WinToolbox-update，校验体积与 sha256
+    4. `install(path)`             调起 Inno Setup 的安装包（/SILENT /NORESTART），装完由安装包重启程序
+
+配置存在 %APPDATA%\\WinToolbox\\config.json 的 update 段：
+    repo             覆盖内置更新源（正常不用填，空着就用 appinfo.DEFAULT_UPDATE_REPO）
+    auto             启动后自动检查 + 运行期定时检查
+    interval_hours   自动检查间隔
+    last_check       上次检查时间戳
+    skipped          手动跳过的版本号（自动检查不再提示，手动检查仍会显示）
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from modules import appinfo, settings
+
+API_URL = "https://api.github.com/repos/%s/releases/latest"
+RELEASE_PAGE = appinfo.UPDATE_URL
+DOWNLOAD_DIR_NAME = "WinToolbox-update"
+USER_AGENT = "%s-Updater/%s" % (appinfo.APP_ID, appinfo.version_text())
+CHUNK = 64 * 1024
+
+# 内置源；测试或不带内置源的环境可以置空
+DEFAULT_REPO = appinfo.DEFAULT_UPDATE_REPO
+# 运行期多久看一眼要不要检查（真查不查还要过 should_auto_check 的间隔）
+TICK_SECONDS = 30 * 60
+
+
+# ---------------------------------------------------------------- 版本
+def parse_version(text):
+    return appinfo.version_tuple(text)
+
+
+def is_newer(latest, current=None):
+    """latest 是否比 current 新。四段对齐后逐段比较，缺的补 0。"""
+    left = list(parse_version(latest))
+    right = list(parse_version(current or appinfo.__version__))
+    width = max(len(left), len(right))
+    left += [0] * (width - len(left))
+    right += [0] * (width - len(right))
+    return tuple(left) > tuple(right)
+
+
+# ---------------------------------------------------------------- 配置
+def _update_conf(config=None):
+    config = settings.load_config() if config is None else config
+    return config.setdefault("update", {})
+
+
+def state():
+    """当前更新配置（副本，改完用 save_state 落盘）。"""
+    return dict(_update_conf())
+
+
+def save_state(**changes):
+    config = settings.load_config()
+    section = config.setdefault("update", {})
+    section.update(changes)
+    return settings.save_config(config)
+
+
+def repo_name():
+    """配置里写了就用配置，否则用内置源。"""
+    override = str(state().get("repo") or "").strip().strip("/")
+    return override or str(DEFAULT_REPO or "").strip().strip("/")
+
+
+def set_repo(repo):
+    return save_state(repo=str(repo or "").strip().strip("/"))
+
+
+def toggled_auto(enabled):
+    return save_state(auto=bool(enabled))
+
+
+def set_interval(hours):
+    try:
+        hours = max(1, min(720, int(hours)))
+    except (TypeError, ValueError):
+        return False
+    return save_state(interval_hours=hours)
+
+
+def skip_version(version):
+    return save_state(skipped=str(version or ""))
+
+
+def should_auto_check(now=None):
+    config = state()
+    if not config.get("auto", True):
+        return False, "自动检查已关闭"
+    if not repo_name():
+        return False, "没有可用的更新源"
+    last = int(config.get("last_check") or 0)
+    interval = max(1, int(config.get("interval_hours") or 24)) * 3600
+    now = int(now or time.time())
+    if last and now - last < interval:
+        return False, "距上次检查不到 %d 小时" % (interval // 3600)
+    return True, ""
+
+
+def needs_attention(info):
+    """自动检查时，这个结果值不值得打扰用户。"""
+    if not info or not info.get("ok") or not info.get("has_update"):
+        return False
+    if str(state().get("skipped") or "") == str(info.get("version") or ""):
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- 网络
+def _opener():
+    return urllib.request.build_opener()
+
+
+def check(repo=None, timeout=8):
+    """读 GitHub 最新 release。
+
+    返回 dict：
+        ok / error           是否成功、失败原因
+        version / tag / name 版本号与标题
+        notes / html_url     发布说明、发布页地址
+        published_at         发布时间
+        has_update           是否比本机新
+        asset                {name, size, url, digest}，挑不到安装包时为 None
+    """
+    repo = (repo or repo_name()).strip().strip("/")
+    if not repo:
+        return {"ok": False, "error": "没有可用的更新源（内置源为空且配置里也没写）"}
+    if not re.match(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", repo):
+        return {"ok": False, "error": "更新源格式不对，应该是 账号/仓库"}
+
+    request = urllib.request.Request(
+        API_URL % repo,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    try:
+        with _opener().open(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {"ok": False, "error": "仓库或 release 不存在：%s" % repo}
+        if exc.code == 403:
+            return {"ok": False, "error": "GitHub 限流了（未登录每小时 60 次），过一会儿再试"}
+        return {"ok": False, "error": "GitHub 返回 HTTP %s" % exc.code}
+    except urllib.error.URLError as exc:
+        return {"ok": False, "error": "连不上 GitHub：%s" % (exc.reason,)}
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "error": "解析发布信息失败：%s" % exc}
+
+    tag = str(payload.get("tag_name") or "").strip()
+    version = ".".join(str(part) for part in parse_version(tag))
+    assets = payload.get("assets") or []
+    asset = pick_installer(assets)
+    info = {
+        "ok": True,
+        "error": "",
+        "repo": repo,
+        "tag": tag,
+        "version": version,
+        "name": str(payload.get("name") or tag),
+        "notes": str(payload.get("body") or "").strip(),
+        "html_url": str(payload.get("html_url") or (RELEASE_PAGE % repo)),
+        "published_at": str(payload.get("published_at") or ""),
+        "asset": asset,
+        "assets": [
+            {"name": str(item.get("name") or ""), "size": int(item.get("size") or 0),
+             "url": str(item.get("browser_download_url") or "")}
+            for item in assets
+        ],
+        "has_update": is_newer(tag),
+    }
+    if info["has_update"] and asset is None:
+        info["error"] = "新版本里没找到安装包（要上传 WinToolbox-Setup-*.exe）"
+        info["ok"] = False
+    return info
+
+
+def pick_installer(assets):
+    """从资产列表里挑安装包：优先 Setup，排除便携版、校验文件、签名文件。"""
+    candidates = []
+    for item in assets or []:
+        name = str(item.get("name") or "")
+        url = str(item.get("browser_download_url") or item.get("url") or "")
+        lower = name.lower()
+        if not url or not lower.endswith(".exe"):
+            continue
+        if any(bad in lower for bad in ("portable", "onefile", "sha256", ".sig", "checksum")):
+            continue
+        score = 0
+        if "setup" in lower or "installer" in lower or "安装" in name:
+            score += 2
+        if appinfo.APP_ID.lower() in lower:
+            score += 1
+        candidates.append((score, name, item))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda row: (-row[0], row[1]))
+    best = candidates[0][2]
+    return {
+        "name": str(best.get("name") or ""),
+        "size": int(best.get("size") or 0),
+        "url": str(best.get("browser_download_url") or best.get("url") or ""),
+        "digest": str(best.get("digest") or ""),
+    }
+
+
+def download_dir():
+    path = os.path.join(tempfile.gettempdir(), DOWNLOAD_DIR_NAME)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        pass
+    return path
+
+
+def download(asset, dest_dir=None, progress=None, cancel=None, timeout=30):
+    """下载安装包；progress(已下载, 总大小)，cancel() 返回 True 就中断。
+
+    返回 (ok, path_or_error, error_text)。
+    """
+    if not asset or not asset.get("url"):
+        return False, "", "没有可下载的安装包"
+    dest_dir = dest_dir or download_dir()
+    os.makedirs(dest_dir, exist_ok=True)
+    name = os.path.basename(asset.get("name") or "WinToolbox-Setup.exe")
+    target = os.path.join(dest_dir, name)
+    part = target + ".part"
+    total = int(asset.get("size") or 0)
+    digest = str(asset.get("digest") or "")
+
+    request = urllib.request.Request(
+        asset["url"], headers={"User-Agent": USER_AGENT, "Accept": "application/octet-stream"}
+    )
+    try:
+        with _opener().open(request, timeout=timeout) as response, \
+                open(part, "wb") as handle:
+            done = 0
+            while True:
+                if cancel is not None and cancel():
+                    handle.close()
+                    os.remove(part)
+                    return False, "", "已取消下载"
+                chunk = response.read(CHUNK)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                done += len(chunk)
+                if progress is not None:
+                    progress(done, total or done)
+    except urllib.error.HTTPError as exc:
+        return False, "", "下载失败：HTTP %s" % exc.code
+    except (urllib.error.URLError, OSError) as exc:
+        return False, "", "下载失败：%s" % exc
+
+    if total:
+        actual = os.path.getsize(part)
+        if actual != total:
+            os.remove(part)
+            return False, "", "下载不完整（%d / %d 字节）" % (actual, total)
+    if digest:
+        actual = sha256_file(part)
+        expected = digest.split(":", 1)[-1].lower()
+        if actual and actual != expected:
+            os.remove(part)
+            return False, "", "校验和不一致，已删除下载文件"
+    os.replace(part, target)
+    return True, target, ""
+
+
+def sha256_file(path):
+    try:
+        hasher = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(CHUNK), b""):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+    except OSError:
+        return ""
+
+
+def install(path, silent=True):
+    """调起安装包。装完由安装包按 Run 段重新拉起程序。
+
+    Inno Setup 参数：/SILENT 只显示进度条，/NORESTART 不重启系统，
+    /CLOSEAPPLICATIONS 遇到占用自动关闭旧实例。
+    """
+    if not path or not os.path.isfile(path):
+        return False, "安装包不存在：%s" % path
+    args = [path]
+    if silent:
+        args += ["/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"]
+    try:
+        subprocess.Popen(args, close_fds=True)
+        return True, ""
+    except OSError as exc:
+        return False, "启动安装包失败：%s" % exc
+
+
+def last_check_text():
+    stamp = int(state().get("last_check") or 0)
+    if not stamp:
+        return "从未检查"
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+
+
+def mark_checked():
+    return save_state(last_check=int(time.time()))
+
+
+def installed_by_setup():
+    """判断是不是安装包装的（安装包会在 exe 同级放 unins000.exe）。"""
+    if not getattr(sys, "frozen", False):
+        return False
+    folder = os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.isfile(os.path.join(folder, "unins000.exe"))

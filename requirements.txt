@@ -1,0 +1,13 @@
+# Windows 系统优化工具箱 —— 第三方依赖
+# 安装方式：pip install -r requirements.txt
+#
+# 说明：
+#   1. 图形界面使用 Python 标准库 tkinter，无需额外安装；
+#   2. 进程/内存相关能力依赖 psutil，是核心依赖；
+#   3. 托盘图标（主程序 + 项目便签）依赖 pystray；
+#   4. 真实程序图标提取 / 便签托盘图标绘制依赖 pillow；
+#   5. 文件粉碎页的“拖文件进页面”依赖 tkinterdnd2。
+psutil>=5.9.0
+pillow>=9.0.0
+pystray>=0.19.0
+tkinterdnd2>=0.4.3

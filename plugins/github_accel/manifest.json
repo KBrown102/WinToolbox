@@ -1,0 +1,25 @@
+{
+  "id": "github_accel",
+  "name": "GitHub 加速",
+  "icon": "🐙",
+  "version": "2.3.0",
+  "category": "网络",
+  "summary": "公共 DoH 解析 GitHub 域名真实 IP，测速后写入 hosts；也支持分片转发与证书模式。",
+  "detailDesc": "系统 DNS 常把 GitHub 域名污染（如解析到 127.0.0.1）导致打不开。开启后通过公共 DoH（阿里/腾讯双源）解析真实 IP、TCP 测速选最快，写入系统 hosts。",
+  "ui": "gui.accel_ui",
+  "order": 3,
+  "section": "github_accel",
+  "detail": "accel",
+  "statusKind": "accel",
+  "managerKey": "github",
+  "hasManager": true,
+  "standalone": true,
+  "isolate": true,
+  "permissions": ["net", "hosts", "admin"],
+  "exclusive": ["tcp:127.0.0.1:443", "tcp:127.0.0.1:80"],
+  "defaults": {
+    "enabled": false,
+    "refreshMinutes": 10,
+    "mode": "direct"
+  }
+}
