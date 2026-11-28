@@ -233,9 +233,22 @@ def download_dir():
     return path
 
 
+def partial_size(asset, dest_dir=None):
+    """已经下过一半的文件有多大（续传起点），没有就是 0。"""
+    if not asset or not asset.get("name"):
+        return 0
+    path = os.path.join(dest_dir or download_dir(),
+                        os.path.basename(asset["name"]) + ".part")
+    try:
+        return os.path.getsize(path) if os.path.isfile(path) else 0
+    except OSError:
+        return 0
+
+
 def download(asset, dest_dir=None, progress=None, cancel=None, timeout=30):
     """下载安装包；progress(已下载, 总大小)，cancel() 返回 True 就中断。
 
+    已经存在半截 .part 时带 Range 续传（GitHub 资产支持），断了重试不用从头下。
     返回 (ok, path_or_error, error_text)。
     """
     if not asset or not asset.get("url"):
@@ -248,25 +261,32 @@ def download(asset, dest_dir=None, progress=None, cancel=None, timeout=30):
     total = int(asset.get("size") or 0)
     digest = str(asset.get("digest") or "")
 
-    request = urllib.request.Request(
-        asset["url"], headers={"User-Agent": USER_AGENT, "Accept": "application/octet-stream"}
-    )
+    base = os.path.getsize(part) if os.path.isfile(part) else 0
+    if total and base >= total:
+        base = 0
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/octet-stream"}
+    if base:
+        headers["Range"] = "bytes=%d-" % base
+    request = urllib.request.Request(asset["url"], headers=headers)
     try:
-        with _opener().open(request, timeout=timeout) as response, \
-                open(part, "wb") as handle:
-            done = 0
-            while True:
-                if cancel is not None and cancel():
-                    handle.close()
-                    os.remove(part)
-                    return False, "", "已取消下载"
-                chunk = response.read(CHUNK)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                done += len(chunk)
-                if progress is not None:
-                    progress(done, total or done)
+        with _opener().open(request, timeout=timeout) as response:
+            resumed = base and getattr(response, "status", 200) == 206
+            if not resumed:
+                base = 0
+            done = base
+            with open(part, "ab" if resumed else "wb") as handle:
+                while True:
+                    if cancel is not None and cancel():
+                        handle.close()
+                        os.remove(part)
+                        return False, "", "已取消下载"
+                    chunk = response.read(CHUNK)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    done += len(chunk)
+                    if progress is not None:
+                        progress(done, total or done)
     except urllib.error.HTTPError as exc:
         return False, "", "下载失败：HTTP %s" % exc.code
     except (urllib.error.URLError, OSError) as exc:

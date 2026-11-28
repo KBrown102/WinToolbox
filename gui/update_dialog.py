@@ -8,6 +8,7 @@
 import os
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
@@ -29,6 +30,8 @@ class UpdateDialog(tk.Toplevel):
         self._cancel = False
         self._worker = None
         self._installer_path = ""
+        self._dl_t0 = time.time()
+        self._dl_base = 0
 
         self.title("检查更新 · %s" % appinfo.APP_VERSION)
         self.configure(bg=C.CARD)
@@ -259,6 +262,8 @@ class UpdateDialog(tk.Toplevel):
         ):
             return
         self._cancel = False
+        self._dl_t0 = time.time()
+        self._dl_base = updater.partial_size(asset)
         self._set_busy(True, "正在下载…")
         self.install_button.disable()
 
@@ -275,10 +280,13 @@ class UpdateDialog(tk.Toplevel):
 
     def _on_progress(self, percent, done, total):
         self.progress.configure(value=percent)
-        self.status.configure(
-            text="正在下载 %d%%（%.1f / %.1f MB）" % (percent, done / (1024 * 1024),
-                                                     (total or done) / (1024 * 1024))
-        )
+        elapsed = max(0.1, time.time() - self._dl_t0)
+        rate = (done - self._dl_base) / elapsed / 1024
+        text = "正在下载 %d%%（%.1f / %.1f MB）· %.0f KB/s" % (
+            percent, done / (1024 * 1024), (total or done) / (1024 * 1024), rate)
+        if elapsed > 15 and rate < 40:
+            text += "，网速很慢，可以先去组件中心开 GitHub 加速再重试（已下载的部分会续传）"
+        self.status.configure(text=text)
 
     def _on_downloaded(self, ok, path, error):
         self._set_busy(False, "")

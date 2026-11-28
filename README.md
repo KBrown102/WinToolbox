@@ -4,7 +4,7 @@
 内存清理、磁盘垃圾清理、进程管理、应用卸载、文件解锁与安全粉碎、开机启动项管理；
 并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速** 与 **Steam 商城加速** 四个常驻组件。
 
-> **当前版本 v2.9.0.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
+> **当前版本 v2.9.1.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
 > - v2.0：深色**玻璃拟态（毛玻璃 + 圆角卡片）**界面、导航与程序图标全面接入真实 .ico 图标、
 >   列表项支持**右键菜单**、进程/应用列表显示**真实程序图标**、**PyInstaller 单文件 exe**；
 > - v2.1：新增**右下角系统托盘**（CPU/内存占用显示、内存清理、开机自启、退出）、**无边框窗口**
@@ -205,11 +205,11 @@ WinToolbox/
 │  ├─ toggle_switch.py          # 滑块开关控件（插件界面也能复用，避免循环导入）
 │  ├─ accel_ui.py               # GitHub / Steam 加速的共用界面（两个插件用 ui=gui.accel_ui 引用）
 │  ├─ single_app.py             # `--app <id>` 单组件独立窗口
-│  ├─ update_dialog.py          # 检查更新窗口（更新源、自动检查、发布说明、下载进度、跳过此版本）
+│  ├─ update_dialog.py          # 检查更新窗口（内置更新源只读展示、自动检查、发布说明、下载进度、跳过此版本）
 │  └─ shelf.py                  # 项目便签小组件（v5：圆角玻璃卡 + 全部项目滚动 + 整卡 hover/按下反馈 + 托盘并入主托盘）
 ├─ tools/
 │  ├─ make_assets.py            # 生成 .ico 与导航图标
-│  ├─ version_info.txt          # exe 版本资源（当前 2.9.0.0，无 BOM）
+│  ├─ version_info.txt          # exe 版本资源（当前 2.9.1.0，无 BOM）
 │  └─ verify/                   # 冒烟脚本与性能探头（smoke_*、probe_*、e2e_*，见 7. 与 8.3）
 ├─ img/wintoolbox_shot.png      # 界面截图（用于使用说明文档）
 ├─ dist/WinToolbox.exe          # 便携版（单文件，直接跑）
@@ -240,8 +240,8 @@ python tools\verify\smoke_卸载页刷新.py   :: 卸载页行对象池：稳定
 python tools\verify\smoke_内存页.py       :: 内存页：两段口径显示、计数器失败兜底、清理/待机日志文案
 python tools\verify\smoke_内存口径.py     :: 内存口径核对：可用 = 待机 + 空闲、两个 API 数值一致
 python tools\verify\smoke_插件缓存.py     :: 插件缓存在用户目录：删掉临时解压目录后仍能取到插件与 ui 模块
-python tools\verify\smoke_更新检查.py     :: 更新逻辑 38 项：版本比较、挑安装包、本地假 API 解析、sha256/体积/取消、检查节奏、配置落盘
-python tools\verify\smoke_更新弹窗.py     :: 更新弹窗 26 项：三种结果态、进度、按钮开关、跳过版本、标题栏按钮改文案
+python tools\verify\smoke_更新检查.py     :: 更新逻辑 44 项：版本比较、挑安装包、本地假 API 解析、sha256/体积/取消/断点续传、检查节奏、配置落盘
+python tools\verify\smoke_更新弹窗.py     :: 更新弹窗 27 项：内置源只读、三种结果态、进度与速度、按钮开关、跳过版本、标题栏按钮改文案
 ```
 
 ## 8. 组件中心：项目便签使用说明
@@ -629,7 +629,7 @@ python tools\verify\smoke_插件缓存.py   :: 删除临时解压目录后仍能
 
 ## 8.7 版本号与自动更新（v2.9）
 
-版本号只写一处：`modules\appinfo.py` 的 `__version__`（当前 `2.9.0.0`）。标题栏、托盘提示、
+版本号只写一处：`modules\appinfo.py` 的 `__version__`（当前 `2.9.1.0`）。标题栏、托盘提示、
 exe 文件属性、安装包文件名都从这里取，不再各写各的。
 
 改版本用脚本同步（别手改两处）：
@@ -641,24 +641,35 @@ python tools\bump_version.py 2.9.1
 它会把 `modules\appinfo.py` 的 `__version__` 和 `tools\version_info.txt` 的 `filevers/prodvers/FileVersion/ProductVersion`
 一起改成 `2.9.1.0`（`version_info.txt` 写成无 BOM，PyInstaller 才不报错）。
 
-更新源是 GitHub Releases 的 `latest` 接口，公开仓库不需要 token（未登录限流 60 次/小时）。界面上填的是 `账号/仓库`，
-例如 `wildcode/WinToolbox`，存在 `%APPDATA%\WinToolbox\config.json` 的 `update` 段：
+更新源内置在 `modules\appinfo.py`，界面上没有填写框：
+
+```python
+DEFAULT_UPDATE_REPO = "KBrown102/WinToolbox"      # 内置源，跟着程序版本走
+UPDATE_URL = "https://github.com/%s/releases"     # 给人点的发布页
+```
+
+弹窗里那一行是只读的：「更新源（内置，跟着程序版本走）· KBrown102/WinToolbox」。换仓库改这一处，
+跟着下次发版生效，用户不用动手。
+
+`%APPDATA%\WinToolbox\config.json` 的 `update` 段还能改行为：
 
 | 键 | 作用 |
 | --- | --- |
-| `repo` | `账号/仓库`；留空就是"不检查" |
-| `auto` | 启动后是否静默检查 |
+| `repo` | 覆盖内置源；平时留空，留空就走 `DEFAULT_UPDATE_REPO` |
+| `auto` | 启动后是否静默检查，默认开 |
 | `interval_hours` | 间隔小时数，夹在 1~720；默认 24 |
 | `last_check` | 上次检查时间戳（unix 秒），用来判断够没够间隔 |
 | `skipped` | 「跳过此版本」记下的版本号，自动检查不再提示 |
 
-流程：启动后 1.8 秒起一次性静默检查 → 有新版本就把标题栏「检查更新」改成「有新版本 x.y.z」并点亮，
-状态栏提示，托盘也发一条通知，**不弹窗**；点进去是「版本与自动更新」窗口，显示目标版本、安装包名与体积、
-发布时间、完整发布说明，可以「下载并安装」或「跳过此版本」。
+检查时机：启动 1.8 秒后静默查一次；主窗口之后每 30 分钟（`updater.TICK_SECONDS`）醒一次，距上次检查没满
+`interval_hours` 就什么也不做，满了才真查。常驻托盘也不会漏更新，但不会每小时去打 GitHub。
+有新版本就把标题栏「检查更新」改成「有新版本 x.y.z」并点亮，状态栏提示、托盘发通知，**不弹窗**；
+点进去是「版本与自动更新」窗口，显示目标版本、安装包名与体积、发布时间、完整发布说明。
 
-下载走 `urllib` 流式写 `.part`，边下边报百分比；写完先核对 Content-Length，再核对 release 资产里的
-`sha256:` 摘要，两项都对才改名成正式文件，然后 `subprocess` 起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），
-本程序先退出。任一环节失败都保留原状态、弹错误、可重试，不留半截文件。
+下载走 `urllib` 流式写 `.part`，界面显示百分比和实时速度；速度低于 40 KB/s 且已过 15 秒，提示先去组件中心开
+GitHub 加速再重试。中断后重试带 `Range` 从 `.part` 续着下，不必从头再来 25 MB。下完先核对 Content-Length，
+再核对 release 资产里的 `sha256:` 摘要，两项都对才改名成正式文件，然后 `subprocess` 起安装包
+（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），本程序先退出。下载不完整、校验不符都会删掉半截文件并报错，可重试。
 
 挑安装包靠文件名打分：含 `setup`/`installer`/`安装` 加 2 分，含 `wintoolbox` 加 1 分，排除 `portable`/`onefile`/
 `.sha256`/`.sig`/`checksum`，只收 `.exe`。所以发布时**安装包必须叫 `WinToolbox-Setup-<版本>.exe`**，
@@ -667,19 +678,22 @@ python tools\bump_version.py 2.9.1
 复测：
 
 ```bat
-python tools\verify\smoke_更新检查.py   :: 38 项（本地假 GitHub API + 假安装包，不联网）
-python tools\verify\smoke_更新弹窗.py   :: 26 项（三种结果态、进度、按钮、跳过、截图存档）
+python tools\verify\smoke_更新检查.py   :: 44 项（本地假 API + 假安装包 + 206 续传，不联网）
+python tools\verify\smoke_更新弹窗.py   :: 27 项（内置源只读、三种结果态、进度、按钮、跳过、截图存档）
 ```
 
-发布一个版本的顺序：
+发布一个版本的顺序（仓库 `https://github.com/KBrown102/WinToolbox` 已建好）：
 
-1. `python tools\bump_version.py 2.9.1`；
-2. `python tools\build_exe.py --mode both`；
+1. `python tools\bump_version.py 2.9.1`（`appinfo.py` 与 `version_info.txt` 一起改）；
+2. 先关掉在跑的 WinToolbox（不然覆盖 dist 里的 exe 报 PermissionError），再 `python tools\build_exe.py --mode both`；
 3. `python tools\build_installer.py`；
-4. GitHub 建仓库 → 打 tag（`v2.9.1`）→ 发 Release，正文写更新说明（会原样显示在弹窗里）；
-5. 把 `dist\WinToolbox-Setup-2.9.1.exe` 上传成 Release 资产；需要便携版就再传 `WinToolbox.exe`；
-6. 客户端填 `账号/仓库` 保存，点「立即检查」验证一遍。
+4. `git add -A` → `git commit -m "v2.9.1.0"` → `git tag -a v2.9.1.0 -m "v2.9.1.0"` → `git push origin main --tags`；
+5. 在 Releases 里按 tag `v2.9.1.0` 发版，资产传 `dist\WinToolbox-Setup-2.9.1.0.exe`（名字必须带 `Setup`），
+   便携版再传一个 `dist\WinToolbox.exe`；正文写更新说明（会原样显示在弹窗里）；
+6. 装一次新版，点「立即检查」确认显示「已是最新」。
 
+发版后 `https://api.github.com/repos/KBrown102/WinToolbox/releases/latest` 就是客户端实际读的地址，
+可以直接用浏览器验证：能返回 `tag_name: v2.9.1.0` 且 `assets` 里有安装包，客户端就能查到。
 版本比较按四段数字逐段比：`v2.9.1`、`2.9.1.0`、`2.9` 都能解析，非数字段直接截断，不会因为 tag 写法不同误判。
 
 
@@ -690,7 +704,7 @@ python tools\verify\smoke_更新弹窗.py   :: 26 项（三种结果态、进度
 - 默认装到 `C:\Program Files\WinToolbox`（`PrivilegesRequired=admin`，需要管理员）；
 - 开始菜单建「Windows 系统优化工具箱」和「卸载 Windows 系统优化工具箱」；
 - 桌面图标是可选任务（默认不勾）；
-- 控制面板 → 程序和功能里有一项「Windows 系统优化工具箱 2.9.0.0」；
+- 控制面板 → 程序和功能里有一项「Windows 系统优化工具箱 2.9.1.0」；
 - 卸载只删程序目录，`%APPDATA%\WinToolbox`（配置、插件缓存、便签数据）保留；
 - 简体中文界面，语言文件是仓库里的 `tools\installer\ChineseSimplified.isl`（Inno 自带的语言目录里没有简体中文）。
 
@@ -707,10 +721,10 @@ WinToolbox-Setup-2.9.0.0.exe /SILENT /NORESTART /CLOSEAPPLICATIONS
 | 项 | 结果 |
 | --- | --- |
 | 静默安装到自定义目录 | 退出码 0，86.8 MB / 1077 个文件，`unins000.exe` 存在 |
-| 卸载注册项 | `HKLM\...\Uninstall\{8F3C2B7A-…}_is1` → 「Windows 系统优化工具箱 2.9.0.0」 |
+| 卸载注册项 | `HKLM\...\Uninstall\{8F3C2B7A-…}_is1` → 「Windows 系统优化工具箱 2.9.1.0」 |
 | 静默卸载 | 退出码 0，程序目录清空，注册项清空，`%APPDATA%\WinToolbox\config.json` 保留 |
 | 安装版识别 | 弹窗版本行显示「当前版本 v2.9 · 安装版（安装路径）」 |
-| 真实检查更新 | 填 `obsproject/obs-studio` → 拉到 v33.0.3、资产 `OBS-Studio-33.0.3-Windows-x64-Installer.exe` 184.8 MB、发布说明完整显示 |
+| 真实检查更新 | 内置源 `KBrown102/WinToolbox` → 拉到 tag `v2.9.0.0`、资产 `WinToolbox-Setup-2.9.0.0.exe` 25.2 MB、sha256 摘要对得上、发布说明完整显示 |
 
 
 ## 9. 常见问题
@@ -737,7 +751,7 @@ WinToolbox-Setup-2.9.0.0.exe /SILENT /NORESTART /CLOSEAPPLICATIONS
 | Steam 加速后社区能开、商店图片仍慢 | CDN 域名（cdn.akamai.steamstatic.com 等）解析到的 IP 可能因地区差异延迟较高，重跑「测速并应用」换更快的 IP；图片已缓存的旧标签页需刷新 |
 | 提示「无法占用 127.0.0.1:443」 | 分片转发 / 证书模式都要占 443/80，通常是 FastGithub 或其它本地代理正占着这两个端口。占用者是 FastGithub 时详情页会直接点明并给接管入口；别的软件则写明占用进程名，先退出它再点「应用方式」；组件不会把域名指到死端口，hosts 保持原样 |
 | 加速后想完全还原 | 在对应组件详情页点「还原 hosts（移除条目）」；或删除 hosts 中以 `# === WinToolbox:github 加速` / `# === WinToolbox:steam 加速` 开头的标记块（含 END 行），再用系统解析即可 |
-| 点「检查更新」提示「还没配置更新源」 | 在弹窗里填 `账号/仓库`（例如 `wildcode/WinToolbox`）后点「保存」，再点「立即检查」。留空就是不检查 |
+| 点「检查更新」提示「没有可用的更新源」 | 正常不会出现，更新源内置在 `modules\appinfo.py` 的 `DEFAULT_UPDATE_REPO`。出现说明那份代码被改过或 profile 里的 `repo` 被写成空字符串 |
 | 检查更新提示 403 / 限流 | GitHub 未登录接口限流 60 次/小时，等几分钟或换网络；填错仓库名会报 404 |
 | 提示「新版本里没找到安装包」 | Release 资产里要有一份 `.exe`，名字含 `setup`/`installer`，建议就叫 `WinToolbox-Setup-<版本>.exe`；只有便携版时程序不知道该装哪个 |
 | 点「下载并安装」后程序消失了 | 正常流程：校验通过后先退出本程序，再起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），装完安装程序会把新版拉起来 |

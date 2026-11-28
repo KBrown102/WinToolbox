@@ -77,6 +77,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/download/"):
             with open(Handler.file_path, "rb") as handle:
                 data = handle.read()
+            start = 0
+            header = self.headers.get("Range") or ""
+            if header.startswith("bytes=") and header[6:].strip().endswith("-"):
+                try:
+                    start = int(header[6:].strip()[:-1])
+                except ValueError:
+                    start = 0
+            if start:
+                self.send_response(206)
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, len(data) - 1, len(data)))
+                self.send_header("Content-Length", str(len(data) - start))
+                self.end_headers()
+                self.wfile.write(data[start:])
+                return
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -196,6 +210,23 @@ def main():
         ok_cancel, _p3, err_cancel = updater.download(
             asset, dest_dir=os.path.join(work, "cancel"), cancel=lambda: True)
         check("取消下载", not ok_cancel and "取消" in err_cancel, err_cancel)
+
+        # 断点续传：先留 100KB 的 .part，再从 206 接着下
+        resume_dir = os.path.join(work, "resume")
+        os.makedirs(resume_dir, exist_ok=True)
+        pre = 100 * 1024
+        with open(os.path.join(resume_dir, asset["name"] + ".part"), "wb") as handle:
+            handle.write(open(installer, "rb").read(pre))
+        check("能读到续传起点", updater.partial_size(asset, resume_dir) == pre,
+              updater.partial_size(asset, resume_dir))
+        seen = []
+        ok_resume, path_resume, err_resume = updater.download(
+            asset, dest_dir=resume_dir, progress=lambda d, t: seen.append(d))
+        check("续传成功", ok_resume, err_resume)
+        check("续传从半截开始", seen and seen[0] >= pre, seen[:1])
+        check("续传结果体积正确", ok_resume and os.path.getsize(path_resume) == os.path.getsize(installer),
+              os.path.getsize(path_resume) if ok_resume else "-")
+        check("续传结果内容正确", ok_resume and updater.sha256_file(path_resume) == digest.split(":")[1])
 
         # 5. 自动检查节奏
         updater.save_state(auto=False, last_check=0, skipped="")
