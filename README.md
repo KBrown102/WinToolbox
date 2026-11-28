@@ -2,9 +2,9 @@
 
 一个使用 **Python 3 + tkinter** 编写的 Windows 系统优化工具，功能对标「腾讯电脑管家」的核心子集：
 内存清理、磁盘垃圾清理、进程管理、应用卸载、文件解锁与安全粉碎、开机启动项管理；
-并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速** 与 **Steam 商城加速** 四个常驻组件。
+并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速**、**Steam 商城加速** 四个常驻组件，\n外加 **文件粉碎**（走资源管理器右键，不占导航位）。
 
-> **当前版本 v2.9.1.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
+> **当前版本 v2.9.2.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
 > - v2.0：深色**玻璃拟态（毛玻璃 + 圆角卡片）**界面、导航与程序图标全面接入真实 .ico 图标、
 >   列表项支持**右键菜单**、进程/应用列表显示**真实程序图标**、**PyInstaller 单文件 exe**；
 > - v2.1：新增**右下角系统托盘**（CPU/内存占用显示、内存清理、开机自启、退出）、**无边框窗口**
@@ -27,7 +27,7 @@
 >   安装包名都从这里取）；标题栏新增「检查更新」，启动后按间隔静默查 GitHub Releases，发现新版本
 >   把按钮点亮成「有新版本 x.y.z」，点进去能看发布说明、下载、校准 sha256、静默安装；
 >   打包拆成**便携单文件 / 目录版 / 安装包**三种（安装包走 Inno Setup，带开始菜单、桌面图标开关、
->   控制面板卸载项，用户配置留在 `%APPDATA%\WinToolbox` 不删）。见 8.7、8.8、10。
+>   控制面板卸载项，用户配置留在 `%APPDATA%\WinToolbox` 不删）。见 8.7、8.8、10。`n> - v2.9.2：**文件粉碎从导航页降级成右键组件**——主界面导航由七项砍到六项，资源管理器右键直接出`n>   粉碎窗口（`--shred "%1"`），托盘和组件中心也能开；组件中心多一个开关，关掉即删注册表 verb，`n>   卸载安装包也会清干净。见 8.9。
 
 - 全部功能均为**本机离线实现**，不联网、不上传任何数据（AI 汇总仅在显式配置 API Key 后才会联网）；
 - 依赖极少（`psutil` + `pillow` + `pystray` + `tkinterdnd2`），开箱即用；
@@ -99,9 +99,9 @@ WinToolbox.exe --app steam_accel      :: 打包后的 exe 同样支持
 | **垃圾清理** | 扫描 11 类系统与软件临时目录（用户临时文件、系统 Temp、Windows 更新缓存、日志、错误报告、崩溃转储、缩略图缓存、INetCache、Edge/Chrome 缓存等）；勾选后批量清理 | `os.walk` 统计 + 逐文件删除，保留目录结构 |
 | **进程管理** | 枚举全部进程（PID/名称/CPU/内存/状态/用户/路径），支持关键字过滤、查看详情、结束进程（优雅 terminate / 强制 kill）、挂起与恢复；列表用**行对象池 + 增量刷新**，切页不再卡顿（见 8.3） | `psutil` + 系统关键进程保护名单 |
 | **应用卸载** | 读取 HKLM/HKLM32/HKCU 三条 Uninstall 注册表分支，列出已安装程序（名称/版本/发行商/大小/安装日期）；一键调起官方卸载程序、可选静默卸载、打开安装目录；列表同样用**行对象池 + 增量刷新**（见 8.4） | `winreg` + `MsiExec /I→/X` 自动改写 |
-| **文件粉碎** | ①**占用检查**：用 Windows 重启管理器（Restart Manager）查出占用文件的进程；②**解除占用**：RmShutdown 关闭占用程序；③**安全粉碎**：1~7 轮随机数据覆写 + 截断 + 随机改名 + 删除；支持把文件 / 文件夹**直接拖进页面**添加到列表 | `rstrtmgr.dll` + `secrets` 随机覆写 + `tkinterdnd2` |
+| **文件粉碎**（组件，不占导航位） | 在资源管理器里**选中文件 / 文件夹右键「用 WinToolbox 粉碎」**，弹一个小窗口：①**占用检查**：用 Windows 重启管理器（Restart Manager）查出占用文件的进程；②**解除占用**：RmShutdown 关闭占用程序；③**安全粉碎**：1~7 轮随机数据覆写 + 截断 + 随机改名 + 删除；窗口里也能把文件**直接拖进来**批量加列表 | `rstrtmgr.dll` + `secrets` 随机覆写 + `tkinterdnd2` + `shell_menu`（HKCU verb） |
 | **启动项** | 枚举注册表 Run/RunOnce（HKCU/HKLM/32 位视图）与用户/公共启动文件夹；**可逆禁用**（原文备份）、启用、永久删除、新增启动项 | `winreg` + 本地备份目录 |
-| **组件中心** | **卡片化组件列表 + 卡片内嵌滑块开关**：四个组件（后台低空间预警、项目便签、GitHub 加速、Steam 商城加速）以卡片展示，开关**默认关闭**，开启 / 关闭**即时保存生效**（写入 `%APPDATA%\WinToolbox\config.json`）；**点击卡片进入该组件的详细配置页**（页面可滚动，配置项完整可见可操作） | `space_monitor` + `project_scanner` + `ai_summarize` + `net_accel` |
+| **组件中心** | **卡片化组件列表 + 卡片内嵌滑块开关**：五个组件（后台低空间预警、项目便签、GitHub 加速、Steam 商城加速、文件粉碎右键菜单）以卡片展示，开关**默认关闭**（文件粉碎默认开，关掉即删注册表），开启 / 关闭**即时保存生效**（写入 `%APPDATA%\WinToolbox\config.json`）；**点击卡片进入该组件的详细配置页**（页面可滚动，配置项完整可见可操作） | `space_monitor` + `project_scanner` + `ai_summarize` + `net_accel` |
 
 系统托盘（右键图标）：显示主窗口 / 隐藏到托盘 / **显示 CPU/内存占用**（图标数值 + 底部内存条）/
 开机自启开关 / 内存清理 / 退出程序。关闭主窗口默认最小化到托盘，托盘图标双击可重新打开。
@@ -193,12 +193,12 @@ WinToolbox/
 │  ├─ widgets.py                # 自绘控件：圆角卡片、玻璃面板、扁平按钮、图标表格
 │  ├─ frameless.py              # 无边框窗口（拖动 / 边缘缩放 / 最大化）
 │  ├─ window_controls.py        # 自绘标题栏按钮（最小化 / 最大化 / 关闭）
-│  ├─ main_window.py            # 主窗口（七个标签页 + 托盘 + 组件生命周期）
+│  ├─ main_window.py            # 主窗口（六个标签页 + 托盘 + 组件生命周期）
 │  ├─ tab_memory.py             # 内存清理页
 │  ├─ tab_disk.py               # 垃圾清理页
 │  ├─ tab_process.py            # 进程管理页
 │  ├─ tab_uninstall.py          # 应用卸载页
-│  ├─ tab_shredder.py           # 文件粉碎页
+│  ├─ tab_shredder.py           # 文件粉碎界面本体（主界面不再挂它，由右键窗口与组件详情页调用）`n│  ├─ shred_window.py           # 文件粉碎小窗（`--shred <路径>` 与托盘「文件粉碎…」共用）
 │  ├─ tab_startup.py            # 启动项页
 │  ├─ tab_widgets.py            # 组件中心页（v4：卡片与详情页都由 plugins/ 的 manifest 驱动，页面交给插件自己的 ui 模块）
 │  ├─ plugin_page.py            # 插件界面上下文 PageContext（配置读写 / 后台对象 / 状态栏 / 页面变量）
@@ -209,7 +209,7 @@ WinToolbox/
 │  └─ shelf.py                  # 项目便签小组件（v5：圆角玻璃卡 + 全部项目滚动 + 整卡 hover/按下反馈 + 托盘并入主托盘）
 ├─ tools/
 │  ├─ make_assets.py            # 生成 .ico 与导航图标
-│  ├─ version_info.txt          # exe 版本资源（当前 2.9.1.0，无 BOM）
+│  ├─ version_info.txt          # exe 版本资源（当前 2.9.2.0，无 BOM）
 │  └─ verify/                   # 冒烟脚本与性能探头（smoke_*、probe_*、e2e_*，见 7. 与 8.3）
 ├─ img/wintoolbox_shot.png      # 界面截图（用于使用说明文档）
 ├─ dist/WinToolbox.exe          # 便携版（单文件，直接跑）
@@ -233,8 +233,9 @@ python selftest.py
 ```bat
 python tools\verify\smoke_插件骨架.py     :: manifest 扫描、契约字段、卡片生成、四种详情页
 python tools\verify\smoke_插件容错.py     :: manifest 缺失/坏 JSON/缺字段/id 重复
-python tools\verify\smoke_组件详情页.py   :: 四个插件页面按 manifest 的 ui 构建 + 状态刷新 + 不落盘
+python tools\verify\smoke_组件详情页.py   :: 五个插件页面按 manifest 的 ui 构建 + 状态刷新 + 不落盘
 python tools\verify\smoke_单组件模式.py   :: `--app <id>` 每个组件都能独立起窗、关窗释放
+python tools\verify\smoke_文件粉碎.py   :: `--shred` 解析、右键注册/读回/移除、开关装删、旧路径自动重写、真碎一个文件
 python tools\verify\smoke_进程页刷新.py   :: 进程页行对象池：行复用、增量改值、筛选离场/搬回、图标按 exe 复用
 python tools\verify\smoke_卸载页刷新.py   :: 卸载页行对象池：稳定 iid、选中不丢、图标第二段补、搜索合并
 python tools\verify\smoke_内存页.py       :: 内存页：两段口径显示、计数器失败兜底、清理/待机日志文案
@@ -360,8 +361,8 @@ FastGithub 监听的也是 `127.0.0.1:443/80`，和分片转发、证书模式�
 
 ## 8.2 组件插件化（P1 骨架 + P2 界面与单组件模式）
 
-组件中心里的四个组件（空间预警、项目便签、GitHub 加速、Steam 加速）不是写死在界面里的分支，
-而是 `plugins/` 下的四个插件目录：列表、开关、详情页全部由 manifest 驱动，
+组件中心里的五个组件（空间预警、项目便签、GitHub 加速、Steam 加速、文件粉碎）不是写死在界面里的分支，
+而是 `plugins/` 下的五个插件目录：列表、开关、详情页全部由 manifest 驱动，
 代码里没有 `if key == "github_accel"` 这种判断。
 
 ```
@@ -369,7 +370,8 @@ plugins/
 ├─ space_watch/     manifest.json + component.py + ui.py
 ├─ shelf/           manifest.json + component.py + ui.py
 ├─ github_accel/    manifest.json + component.py        （界面共用 gui/accel_ui.py）
-└─ steam_accel/     manifest.json + component.py        （同上）
+├─ steam_accel/     manifest.json + component.py        （同上）
+└─ shredder/        manifest.json + component.py + ui.py（component 管右键菜单的注册/移除）
 ```
 
 一个组件目录里最多四样东西：
@@ -629,7 +631,7 @@ python tools\verify\smoke_插件缓存.py   :: 删除临时解压目录后仍能
 
 ## 8.7 版本号与自动更新（v2.9）
 
-版本号只写一处：`modules\appinfo.py` 的 `__version__`（当前 `2.9.1.0`）。标题栏、托盘提示、
+版本号只写一处：`modules\appinfo.py` 的 `__version__`（当前 `2.9.2.0`）。标题栏、托盘提示、
 exe 文件属性、安装包文件名都从这里取，不再各写各的。
 
 改版本用脚本同步（别手改两处）：
@@ -727,6 +729,35 @@ WinToolbox-Setup-2.9.0.0.exe /SILENT /NORESTART /CLOSEAPPLICATIONS
 | 真实检查更新 | 内置源 `KBrown102/WinToolbox` → 拉到 tag `v2.9.0.0`、资产 `WinToolbox-Setup-2.9.0.0.exe` 25.2 MB、sha256 摘要对得上、发布说明完整显示 |
 
 
+## 8.9 文件粉碎改走资源管理器右键（v2.9.2）
+
+原来「文件粉碎」占着主界面一个导航位，可它一个月用一次，跟内存、垃圾这些天天点的东西并排，
+主界面看着就像个杂物箱。这一版把它挪成组件：
+
+| 入口 | 怎么用 |
+| --- | --- |
+| 资源管理器右键 | 选中文件或文件夹，右键「用 WinToolbox 粉碎」，直接弹粉碎窗口，路径已经带进去了 |
+| 托盘菜单 | 主窗口收进托盘后，右键托盘图标 →「文件粉碎…」，开一个空窗口自己拖文件进来 |
+| 组件中心 | 「文件粉碎」卡片点进去有开关、状态和「打开粉碎窗口」按钮；也能 `WinToolbox.exe --app shredder` 单独开 |
+| 命令行 | `WinToolbox.exe --shred "路径"`，多个路径用空格分开（给脚本和批处理用） |
+
+注册的是 HKCU 下的两条 verb，不需要管理员：
+
+```
+HKCU\Software\Classes\*\shell\WinToolboxShred            → 文件
+HKCU\Software\Classes\Directory\shell\WinToolboxShred    → 文件夹
+       command 默认值 = "…\WinToolbox.exe" --shred "%1"
+```
+
+组件中心的开关写进 `%APPDATA%\WinToolbox\config.json` 的 `shredder.enabled`（默认开）：
+关掉就删掉上面两条 verb，连 `command` 子键一起删干净；卸载安装包时 Inno 的 `[Registry]` 段
+（`uninsdeletekey dontcreatekey`）也会再清一遍，不留残骸。
+
+多选的时候资源管理器是按项分别调用（Document 模型），选中三个文件会开三个窗口；要一次碎多个，
+开一个窗口把文件拖进去，列表支持批量、也支持文件夹。
+
+自检：`python tools\verify\smoke_文件粉碎.py`（25 项：命令行解析、注册与移除、换路径后自动重写命令、插件契约、真碎一个文件）。
+
 ## 9. 常见问题
 
 
@@ -757,6 +788,8 @@ WinToolbox-Setup-2.9.0.0.exe /SILENT /NORESTART /CLOSEAPPLICATIONS
 | 点「下载并安装」后程序消失了 | 正常流程：校验通过后先退出本程序，再起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），装完安装程序会把新版拉起来 |
 | 改了版本号，弹窗里还是旧的 | 用 `python tools\bump_version.py x.y.z` 同步 `appinfo.py` 与 `version_info.txt`，再重新打包；只改一处不算改 |
 | 装安装包提示要管理员 | 默认装到 `Program Files`，右键安装包「以管理员身份运行」；或安装时把目录改到用户可写的位置 |
+| 资源管理器右键没有「用 WinToolbox 粉碎」 | 先看组件中心「文件粉碎」的开关是不是被关了（关掉会删注册表条目）；开关打开后仍没有，就点该组件详情页的「重新注册右键菜单」，或退出程序重开一次。安装版要确认装的是 2.9.2 以后 |
+| 选中好几个文件右键，弹出一堆粉碎窗口 | 资源管理器对多选项是一条一条调命令。想一次碎多个，开一个窗口把文件拖进去（列表支持文件夹和批量） |
 | 卸载后配置和便签数据还在 | 设计如此：只删程序目录，`%APPDATA%\WinToolbox`（配置、插件缓存、便签）保留。要彻底清就手动删这个目录 |
 
 ## 10. 打包：便携版 / 目录版 / 安装包
@@ -810,10 +843,10 @@ Get-Process WinToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
 | 无边框窗口 | `gui/frameless.py` + `gui/window_controls.py`：自绘标题栏按钮，接管拖动 / 最大化 / 最小化 / 边缘缩放 |
 | 单实例 | `modules/single_instance.py`：命名事件互斥；重复启动唤起已有窗口；跨权限实例给出可见提示 |
 | 开机自启 | `modules/autostart.py`：托盘菜单一键开关（写入/移除当前用户 Run 项） |
-| 组件中心页 | 第七个标签页「组件中心」：**卡片化组件列表 + 卡片内嵌滑块开关**，开关默认关闭、开启/关闭即时保存；点击卡片进入对应组件详细配置页（页面可滚动，配置项完整可见可操作） |
+| 组件中心页 | 第六个标签页「组件中心」：**卡片化组件列表 + 卡片内嵌滑块开关**，开关默认关闭、开启/关闭即时保存；点击卡片进入对应组件详细配置页（页面可滚动，配置项完整可见可操作） |
 | 后台低空间预警 | `modules/space_monitor.py`：常驻轮询最低剩余盘，低于阈值托盘提醒（6 小时冷却），可配置阈值与间隔 |
 | 项目便签 | `gui/shelf.py` + `modules/project_scanner.py` + `modules/ai_summarize.py`：复刻 desk-shelf 卡片式项目架，见第 8 节 |
-| 文件粉碎拖拽 | `gui/tab_shredder.py` + `tkinterdnd2`：支持把文件 / 文件夹直接拖进粉碎页添加到列表（含空格路径自动解析） |
+| 文件粉碎拖拽 | `gui/tab_shredder.py` + `tkinterdnd2`：支持把文件 / 文件夹直接拖进粉碎窗口添加到列表（含空格路径自动解析） |
 | 窗口层级修复 | `gui/frameless.py`：启动与从托盘唤起时自动提升窗口到普通窗口最前，避免被桌面图标层遮挡 |
 | GitHub 加速 | `modules/net_accel.py`：公共 DoH 双源 + 候选 IP 池 → 按域名做真实 HTTPS 请求校验 → 写入 hosts 标记块（同域名多行、首个失效落到下一行）；见 8.1 节 |
 | Steam 商城加速 | `modules/net_accel.py`：同原理加速 Steam 商城 / 社区 / CDN；DoH 给空的域名（steamcommunity / steamstatic / akamaihd）用种子池 + 借用本轮已验证 IP 的第二轮兜底补齐；见 8.1 节 |
@@ -829,7 +862,7 @@ Get-Process WinToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
 | 便签对齐吸附 | `shelf.py` snap 重构为 x/y 独立吸附（上下左右/中心对齐），拖拽逼近时在两窗边界显示灰色半透明提示条（跟随鼠标实时移动） |
 | 便签拖拽修复 | `shelf.py`：标题栏内子控件（标题文字）补绑拖拽，按在标题任意位置都能拖动窗口 |
 | 悬浮提示跟随鼠标 | `shelf.py` ToolTip 改用事件屏幕坐标定位，随鼠标出现，不再固定屏幕左上角 |
-| 组件插件化 | `modules/plugins_host.py` + `plugins/`：四个组件以插件目录挂载；P1 由 manifest 驱动卡片与详情，P2 把界面交给插件（`ui.py` 或共享模块）并支持 `WinToolbox.exe --app <id>` 单组件独立窗口；见 8.2 节 |
+| 组件插件化 | `modules/plugins_host.py` + `plugins/`：五个组件以插件目录挂载；P1 由 manifest 驱动卡片与详情，P2 把界面交给插件（`ui.py` 或共享模块）并支持 `WinToolbox.exe --app <id>` 单组件独立窗口；见 8.2 节 |
 | 版本资源 | `tools/version_info.txt` 升级到 2.5.0.0（v2.2 加切法自适应与真实校验；v2.3 加证书模式与 FastGithub 接管；v2.4 加组件插件化骨架；v2.5 加插件界面与单组件模式），`build.bat` 打包时写入 exe 文件版本 |
 
 ## 12. 免责声明

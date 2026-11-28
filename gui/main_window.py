@@ -33,7 +33,6 @@ from gui.tab_memory import MemoryTab  # noqa: E402
 from gui.tab_disk import DiskTab  # noqa: E402
 from gui.tab_process import ProcessTab  # noqa: E402
 from gui.tab_uninstall import UninstallTab  # noqa: E402
-from gui.tab_shredder import ShredderTab  # noqa: E402
 from gui.tab_startup import StartupTab  # noqa: E402
 from gui.tab_widgets import WidgetsTab  # noqa: E402
 
@@ -248,6 +247,7 @@ class MainWindow:
                 "shelf_toggle": lambda: self._shelf_action("toggle"),
                 "shelf_refresh": lambda: self._shelf_action("refresh"),
                 "shelf_export": lambda: self._shelf_action("export_json"),
+                "shred": self._open_shredder,
             },
             checkers={
                 "metrics": lambda: self._metrics_on,
@@ -258,6 +258,7 @@ class MainWindow:
                 ("显示 / 隐藏全部便签", "shelf_toggle"),
                 ("立即刷新便签", "shelf_refresh"),
                 ("导出便签清单 JSON", "shelf_export"),
+                ("文件粉碎…", "shred"),
             ],
         )
         if self._tray.start():
@@ -274,6 +275,12 @@ class MainWindow:
             getattr(shelf, name)()
         except Exception:  # noqa: BLE001
             pass
+
+    def _open_shredder(self):
+        """托盘菜单「文件粉碎…」：不开主界面也能碎。"""
+        from gui import shred_window
+        shred_window.open_window(master=self.root)
+        self.set_status("已打开文件粉碎窗口 · 也可以在资源管理器里右键调用")
 
     def _toggle_tray_metrics(self):
         """托盘菜单：开关 CPU/内存占用显示。"""
@@ -525,7 +532,6 @@ class MainWindow:
             ("disk", "垃圾清理", "nav_disk.png"),
             ("process", "进程管理", "nav_process.png"),
             ("uninstall", "应用卸载", "nav_uninstall.png"),
-            ("shredder", "文件粉碎", "nav_shredder.png"),
             ("startup", "启动项", "nav_startup.png"),
             ("widgets", "组件中心", "nav_widgets.png"),
         ]
@@ -571,8 +577,7 @@ class MainWindow:
             "disk": DiskTab,
             "process": ProcessTab,
             "uninstall": UninstallTab,
-            "shredder": ShredderTab,
-            "startup": StartupTab,
+                "startup": StartupTab,
             "widgets": WidgetsTab,
         }
         for entry in self._pages:
@@ -585,7 +590,6 @@ class MainWindow:
         self.tab_disk = self._page("disk")
         self.tab_process = self._page("process")
         self.tab_uninstall = self._page("uninstall")
-        self.tab_shredder = self._page("shredder")
         self.tab_startup = self._page("startup")
 
     def _build_status_bar(self):

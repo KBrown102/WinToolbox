@@ -69,17 +69,21 @@ class ShredderTab(BaseTab):
 
         shred = ttk.LabelFrame(self, text="安全粉碎", padding=10)
         shred.pack(fill="x", pady=(10, 0))
-        ttk.Label(shred, text="覆写轮数：").pack(side="left")
+        row = ttk.Frame(shred)
+        row.pack(fill="x")
+        ttk.Label(row, text="覆写轮数：").pack(side="left")
         self.var_passes = tk.IntVar(value=3)
-        ttk.Spinbox(shred, from_=1, to=7, textvariable=self.var_passes, width=5).pack(side="left")
-        ttk.Label(shred, text="（1-7 轮，轮数越多越难恢复，也越慢）").pack(side="left", padx=(6, 12))
-        self.btn_shred = ttk.Button(shred, text="开始粉碎", command=self.shred)
+        ttk.Spinbox(row, from_=1, to=7, textvariable=self.var_passes, width=5).pack(side="left")
+        ttk.Label(row, text="（1-7 轮，轮数越多越难恢复，也越慢）").pack(side="left", padx=(6, 12))
+        self.btn_shred = ttk.Button(row, text="开始粉碎", command=self.shred)
         self.btn_shred.pack(side="left")
         ttk.Label(
             shred,
             text="粉碎不可恢复：将用随机数据覆写文件全部扇区后删除，请务必确认目标文件不再需要。",
             foreground=C.DANGER,
-        ).pack(side="left", padx=12)
+            wraplength=520,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 0))
 
         log_frame, self.log_box = self.make_log(self, height=8)
         log_frame.pack(fill="both", expand=True, pady=(10, 0))

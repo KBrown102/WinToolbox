@@ -24,7 +24,7 @@ def check(name, ok, detail=""):
 
 # ---------------------------------------------------------------- 契约层
 plugins = plugins_host.plugins(force=True)
-check("发现 4 个组件", len(plugins) == 4, str([p.id for p in plugins]))
+check("发现 5 个组件", len(plugins) == 5, str([p.id for p in plugins]))
 check("manifest 无错误", not plugins_host.errors(), str(plugins_host.errors()))
 ordered = [p.order for p in plugins]
 check("按 order 升序", ordered == sorted(ordered), str(ordered))
@@ -41,7 +41,7 @@ accel = plugins_host.get("github_accel")
 check("443 独占声明存在", "tcp:127.0.0.1:443" in accel.exclusive, str(accel.exclusive))
 check("isolate 标记", accel.isolate is True)
 config = settings.load_config()
-check("四个配置段都在", all(p.section in config for p in plugins),
+check("每个组件的配置段都在", all(p.section in config for p in plugins),
       str(sorted(config.keys())))
 
 

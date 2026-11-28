@@ -66,6 +66,11 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
+[Registry]
+; 文件粉碎的右键菜单是程序运行时写的，装的时候不创建，卸载时整条删掉
+Root: HKCU; Subkey: "Software\Classes\*\shell\WinToolboxShred"; Flags: uninsdeletekey dontcreatekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\WinToolboxShred"; Flags: uninsdeletekey dontcreatekey
+
 [UninstallDelete]
 ; 只清程序目录里 Inno 没记录到的残留，配置目录 %APPDATA%\WinToolbox 保留
 Type: filesandordirs; Name: "{app}\logs"

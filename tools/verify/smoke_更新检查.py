@@ -22,6 +22,9 @@ from modules import appinfo, settings, updater  # noqa: E402
 
 FAILED = []
 CURRENT = appinfo.__version__
+# 「比当前新」的版本号按当前版本现算，bump 版本后这条自检不会自己烂掉
+_parts = CURRENT.split(".")
+NEWER = ".".join(_parts[:-1] + [str(int(_parts[-1]) + 1)]) if _parts[-1].isdigit() else CURRENT + ".1"
 
 
 def check(name, ok, detail=""):
@@ -32,7 +35,7 @@ def check(name, ok, detail=""):
 
 def make_payload(tag, with_asset=True, digest="", asset_size=0):
     assets = [
-        {"name": "WinToolbox-Portable-2.9.1.exe", "size": 10, "browser_download_url": "http://x/portable"},
+        {"name": "WinToolbox-Portable-%s.exe" % NEWER, "size": 10, "browser_download_url": "http://x/portable"},
         {"name": "checksums.txt", "size": 5, "browser_download_url": "http://x/sums"},
     ]
     if with_asset:
@@ -127,7 +130,7 @@ def main():
 
     try:
         # 1. 版本比较
-        check("v2.9.1 比 2.9.0.0 新", updater.is_newer("v2.9.1"))
+        check("v%s 比当前新" % NEWER, updater.is_newer("v" + NEWER))
         check("同版本不算新", not updater.is_newer(CURRENT, CURRENT))
         check("旧版本不算新", not updater.is_newer("2.8.9"))
         check("v3 比 2.9 新", updater.is_newer("v3", "2.9.9.9"))
@@ -136,11 +139,11 @@ def main():
 
         # 2. 资产挑选
         picked = updater.pick_installer([
-            {"name": "WinToolbox-Portable-2.9.1.exe", "size": 1, "browser_download_url": "u1"},
-            {"name": "WinToolbox-Setup-2.9.1.exe", "size": 2, "browser_download_url": "u2"},
-            {"name": "WinToolbox-Setup-2.9.1.exe.sha256", "size": 3, "browser_download_url": "u3"},
+            {"name": "WinToolbox-Portable-%s.exe" % NEWER, "size": 1, "browser_download_url": "u1"},
+            {"name": "WinToolbox-Setup-%s.exe" % NEWER, "size": 2, "browser_download_url": "u2"},
+            {"name": "WinToolbox-Setup-%s.exe.sha256" % NEWER, "size": 3, "browser_download_url": "u3"},
         ])
-        check("优先挑安装包", picked and picked["name"] == "WinToolbox-Setup-2.9.1.exe", picked)
+        check("优先挑安装包", picked and picked["name"] == "WinToolbox-Setup-%s.exe" % NEWER, picked)
         check("只有便携版时返回空", updater.pick_installer(
             [{"name": "WinToolbox-Portable.exe", "size": 1, "browser_download_url": "u"}]) is None)
         check("没有 exe 时返回空", updater.pick_installer(
@@ -165,19 +168,19 @@ def main():
         check("404 有中文提示", not not_found["ok"] and "不存在" in not_found["error"], not_found["error"])
         Handler.fail_http = 0
 
-        Handler.payload = make_payload("v2.9.1", asset_size=os.path.getsize(installer), digest=digest)
+        Handler.payload = make_payload("v" + NEWER, asset_size=os.path.getsize(installer), digest=digest)
         info = updater.check()
         check("解析成功", info["ok"], info.get("error"))
         check("识别为新版本", info["has_update"], info["version"])
-        check("挑到了安装包", (info.get("asset") or {}).get("name") == "WinToolbox-Setup-2.9.1.exe",
+        check("挑到了安装包", (info.get("asset") or {}).get("name") == "WinToolbox-Setup-%s.exe" % NEWER,
               (info.get("asset") or {}).get("name"))
         check("发布说明带出来", "修了什么" in (info.get("notes") or ""))
 
-        Handler.payload = make_payload("v2.9.0.0", asset_size=os.path.getsize(installer), digest=digest)
+        Handler.payload = make_payload("v" + CURRENT, asset_size=os.path.getsize(installer), digest=digest)
         same = updater.check()
         check("同版本判为已最新", same["ok"] and not same["has_update"], same["version"])
 
-        Handler.payload = make_payload("v2.9.2", with_asset=False)
+        Handler.payload = make_payload("v" + NEWER, with_asset=False)
         no_asset = updater.check()
         check("新版本但没安装包时报错", not no_asset["ok"] and "安装包" in no_asset["error"],
               no_asset["error"])

@@ -54,7 +54,7 @@ class DummyApp(object):
 before = snapshot_config()
 
 plugins = plugins_host.plugins(force=True)
-check("四个插件都声明了界面模块",
+check("每个插件都声明了界面模块",
       all(p.ui_spec() for p in plugins),
       str([(p.id, p.ui_spec()) for p in plugins]))
 for plugin in plugins:

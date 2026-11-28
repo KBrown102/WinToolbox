@@ -95,9 +95,9 @@ finally:
         shutil.rmtree(DEMO_DIR)
     plugins_host.load_plugins(force=True)
 
-# ---------- 还原后应回到四个 ----------
+# ---------- 还原后应回到五个 ----------
 ids = [p.id for p in plugins_host.plugins()]
-check("还原后回到 4 个组件", len(ids) == 4 and not plugins_host.errors(),
+check("还原后回到 5 个组件", len(ids) == 5 and not plugins_host.errors(),
       "%s / %s" % (ids, plugins_host.errors()))
 
 print("=" * 60)

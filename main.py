@@ -146,8 +146,28 @@ def _parse_app_arg(argv):
     return None
 
 
+def _parse_shred_arg(argv):
+    """解析 `--shred <路径...>`；没有该参数返回 None。
+
+    资源管理器右键（verb 的 command 里写的是 `--shred "%1"`）走这条，
+    没有路径时也认（等于空窗口，跟托盘菜单点开一样）。
+    """
+    items = list(argv[1:])
+    for index, item in enumerate(items):
+        if item == "--shred":
+            return [part for part in items[index + 1:] if not part.startswith("--")]
+        if item.startswith("--shred="):
+            return [item.split("=", 1)[1]]
+    return None
+
+
 def _run():
     _enable_dpi_awareness()
+
+    shred_paths = _parse_shred_arg(sys.argv)
+    if shred_paths is not None:
+        from gui import shred_window
+        return shred_window.run([path.strip('"') for path in shred_paths])
 
     app_id = _parse_app_arg(sys.argv)
     if app_id is not None:
