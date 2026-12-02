@@ -128,7 +128,8 @@ function applyLook(themeId, accent) {
 }
 
 window.WT = { $, $all, esc, fmtBytes, fmtPercent, toast, rpc, confirm: confirmBox,
-              menu: showMenu, THEMES, applyLook };
+              menu: showMenu, THEMES, applyLook,
+              reloadWidgets: flag => loadWidgets(flag !== false) };
 window.PAGES = PAGES_READY;
 
 /* ------------------------------------------------------------------ 组件中心 */
@@ -194,8 +195,8 @@ function applyTheme(data) {
   const dim = Math.max(0, Math.min(100, Number(data.bgDim) || 0)) / 100;
   document.documentElement.style.setProperty('--dim', dim.toFixed(2));
   const photo = $('#photo');
-  if (data.hasBg) {
-    photo.style.backgroundImage = 'url("_bg.jpg")';
+  if (data.bgUrl) {
+    photo.style.backgroundImage = 'url("' + data.bgUrl + '")';
   } else {
     photo.style.backgroundImage = '';
     photo.style.background = 'transparent';
@@ -282,7 +283,7 @@ function bindChrome() {
     const sw = event.target.closest('.switch');
     if (sw) { onSwitch(event, sw); return; }
     const card = event.target.closest('.card');
-    if (card) toast('配置页还在旧版里，这里先只做开关');
+    if (card && card.dataset.id && window.WTDetail) window.WTDetail.open(card.dataset.id);
   });
 
   window.addEventListener('keydown', event => {

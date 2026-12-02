@@ -65,6 +65,7 @@
     $('#set-dim').value = data.bgDim;
     $('#set-dim-val').textContent = data.bgDim + '%';
     document.documentElement.style.setProperty('--dim', (data.bgDim / 100).toFixed(2));
+    refreshPhoto(data.bgUrl);
 
     $('#set-version').textContent = `v${data.version} · ${data.portable ? '便携版' : '安装版'}`;
     $('#set-cur-version').textContent = `${data.version} · ${data.portable ? '便携版' : '安装版'} · 更新源 ${data.updateRepo || '（空）'}`;
@@ -115,10 +116,14 @@
     }
   }
 
-  function refreshPhoto(has) {
+  function refreshPhoto(url) {
     const photo = $('#photo');
-    if (has) photo.style.backgroundImage = 'url("_bg.jpg?v=' + Date.now() + '")';
-    else photo.style.backgroundImage = '';
+    if (url) {
+      const base = String(url).split('?')[0];
+      photo.style.backgroundImage = 'url("' + base + '?v=' + Date.now() + '")';
+    } else {
+      photo.style.backgroundImage = '';
+    }
   }
 
   async function pickBackground() {
@@ -128,7 +133,7 @@
       if (!result.path) return;
       $('#set-bg-path').textContent = result.path;
       conf.bgImage = result.path;
-      refreshPhoto(true);
+      refreshPhoto(result.bgUrl);
       toast('背景图已换');
     } catch (err) { toast(String(err.message || err), true); }
   }
@@ -139,7 +144,7 @@
       if (!result.ok) { toast('清除失败', true); return; }
       $('#set-bg-path').textContent = '未设置（用深色底）';
       conf.bgImage = '';
-      refreshPhoto(false);
+      refreshPhoto('');
       toast('背景图已清除');
     } catch (err) { toast(String(err.message || err), true); }
   }

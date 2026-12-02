@@ -327,12 +327,24 @@ window.addEventListener('error', function (event) {
     </section>
 
     <section class="page" id="page-widgets" hidden>
-      <div class="page-head">
-        <h1>组件中心</h1>
-        <span class="sub">开关即时生效，状态写进 config.json</span>
-        <span class="count" id="count">—</span>
+      <div class="wv" id="widget-list">
+        <div class="page-head">
+          <h1>组件中心</h1>
+          <span class="sub">开关即时生效，状态写进 config.json</span>
+          <span class="count" id="count">—</span>
+        </div>
+        <div class="cards" id="cards"></div>
       </div>
-      <div class="cards" id="cards"></div>
+
+      <div class="wv" id="widget-detail" hidden>
+        <div class="page-head">
+          <button class="btn sm ghost" id="wd-back">← 返回组件列表</button>
+          <h1 id="wd-title">—</h1>
+          <span class="sub" id="wd-sub"></span>
+          <span class="count" id="wd-version"></span>
+        </div>
+        <div class="page-body" id="wd-body"></div>
+      </div>
     </section>
 
     <section class="page" id="page-other" hidden>
@@ -353,5 +365,6 @@ window.addEventListener('error', function (event) {
 <div class="toast" id="toast"></div>
 
 <script src="assets/app.js" defer></script>
+<script src="assets/widget-detail.js" defer></script>
 </body>
 </html>

@@ -1007,7 +1007,9 @@ POST /rpc/<方法名>   body: JSON 数组（就是参数列表）
 
 ### 还没做的
 
-- 组件中心的"打开配置"目前只提示"配置页还在旧版里"——组件详情页（阈值、扫描路径这些）仍在 `--app <id>` 的 Tk 小窗，新壳里没有对应页面；
+- 组件后台实例（`SpaceMonitor` / `ShelfManager` / `NetAccelManager`）都没搬进新壳：它们挂在 Tk 的
+  `root.after` 上，新壳没有主循环，所以组件中心的"已启用"描述的是配置，不代表定时任务在跑。
+  详情页里便签刷新/导出、证书模式的测速与监听都不可用，页面里直接写明；
 - 页面是静态文件，换主题靠 `config.json` 的 `theme`/`accent` 生成 CSS 变量，改完要刷新页面才生效（不重启进程）；
 - 打包体积涨了：目录版 87 MB、单文件 38 MB、安装包 28 MB（旧版分别是 82 / 35 / 25 MB），多出来的是 WebView2 的 Python 绑定和 bottle/proxy_tools。
 
@@ -1017,6 +1019,61 @@ POST /rpc/<方法名>   body: JSON 数组（就是参数列表）
 改前端看 `webui\index.html`、`assets\app.js`、`assets\app.css`、`assets\pages\<页>.js`。
 打包时 `tools\build_exe.py` 会带 `--add-data webui;webui` 和 pywebview 的 hidden-import，
 并且显式排掉 PyQt/PySide/GTK/CEF——用 `--collect-submodules webview` 会把 Qt 拖进来，包直接涨到几百 MB。
+
+## 8.13 动图背景、组件配置页、三产物签名（v3.2）
+
+### 动图背景为什么只动一帧
+
+`webui\app.py` 旧逻辑对所有背景图一律 `Image.open(src).convert("RGB")` → `thumbnail` → 存 `_bg.jpg`，
+GIF / WebP 的多帧在这个过程中被压成第一帧，页面里拿到的是张静态 JPEG。前端只认 `url("_bg.jpg")`，
+MIME 也写死 `image/jpeg`。
+
+改成两条路：
+
+| 源文件 | 落什么 | 怎么落 |
+| --- | --- | --- |
+| GIF | `_bg.gif` | `copyfile` 原样复制，帧和 duration 不动 |
+| WebP / PNG / JPG 且多帧 | `_bg.gif` | `_animated_to_gif()`：RGBA 合成到 `#0b0e13` 底、长边缩到 1920、`Image.ADAPTIVE` 256 色、`disposal=2`，保留 duration 与 loop |
+| 静态图 | `_bg.jpg` | 仍走原来的 thumbnail + JPEG 84 |
+
+`BG_MAX_FRAMES=90` 是帧数上限，超了只取前 90 帧——一张背景图不值得为几百帧付出解码开销。
+清理按 `BG_STALE_EXTS`（gif/jpg/webp/png）全扫，换图不会留下旧的 `_bg.webp`。
+
+**动 WebP 在 WebView2 的 CSS 背景里只出首帧**，这条是实测出来的：`_bg.webp` 17208 字节、`GET` 返回
+`image/webp`，连抓四帧差异只有 186~313 像素，等于静止。所以所有动图统一转 GIF，不赌 WebP。
+实测数据：GIF 源落在 `_bg.gif` 6436 字节，四帧差异 `[771047, 0, 761411]`；WebP 源转出来的 `_bg.gif`
+13912 字节，三帧抽样像素 `(190,57,43)` / `(41,128,184)` / `(38,173,96)` 与源红/蓝/绿一致，色板没有偏。
+
+### 组件「打开配置」搬进新壳
+
+卡片点进去是 `#widget-detail`（`webui\assets\widget-detail.js`），后端三个 RPC：
+`plugin_detail`（组件 + 实时状态 + 配置值）、`plugin_save`（白名单字段、按类型转、非法值回原因）、
+`plugin_action`（动作分发）。四套页面对应 `statusKind`：`space` / `shelf` / `accel` / `shredder`。
+
+能做的：读配置、改配置、`space_check` 立刻读一次最低剩余盘、`shelf_add_root` 加扫描路径、
+加速器 `direct_mapping` 测速写 hosts、证书安装/卸载、`shred_open` 开粉碎小窗、右键菜单注册/移除。
+
+不能做的（页面里写明，不假装）：便签刷新与导出、证书模式的常驻监听、`relay` 模式的测速——
+这些要组件进程活着，新壳只起 HTTP + WebView2 + 托盘。
+
+粉碎组件的开关直接反映注册表里那条右键菜单（`shell_menu.is_installed()`），启动时按配置
+`apply` 一次，所以"开关 = 注册表里有没有那条 verb"，不再是配置写着 enabled 却什么都没装。
+
+### 三产物签名
+
+证书 `CN=WildCode, O=WildCode, C=CN`（`Cert:\CurrentUser\My`，到期 2029-12-02），signtool 在
+`C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe`。签名命令：
+
+```
+signtool sign /sha1 38B00A3FA9F505D2F4A3D74E10A97F5F7D460F02 /fd SHA256 ^
+  /tr http://timestamp.digicert.com /td SHA256 /v dist\WinToolbox.exe
+```
+
+顺序是 onedir 里的 `WinToolbox.exe` → 单文件 `WinToolbox.exe` → 打安装包 → 签
+`WinToolbox-Setup-3.2.0.0.exe`。三个都盖上了 DigiCert 时间戳（`TimeStamperCertificate` 读得到），
+`Get-AuthenticodeSignature` 的 `Status` 是 `UnknownError`：签名在，根不在受信任列表。
+要让它在本机显示"有效"，可以把 `dist\WildCode-Dev-CodeSigning.cer` 装进
+`Cert:\CurrentUser\Root`；别的机器还是"未知发布者"，除非换 OV/EV 证书。
 
 ## 9. 常见问题
 

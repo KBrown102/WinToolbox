@@ -1517,6 +1517,45 @@ def _drop_block(content, name):
     return "\n".join(kept).rstrip("\r\n") + ("\n" if kept else ""), removed
 
 # ------------------------------------------------------------ 组件
+def direct_mapping(name, domains, pool, port=443, workers=8):
+    """直连模式测速：候选按 TCP 粗筛，对前几个做真实 HTTPS 请求，每域名取最快 2 个。
+
+    返回 (mapping, failed)：mapping 是 {domain: [(ip, ms), ...]}。
+    抽成模块级函数，Tk 组件与 WebView2 外壳共用同一套实现。
+    """
+
+    def evaluate(domain):
+        ranked = rank_candidates(
+            domain, pool,
+            lambda ip, _dom: tcp_rtt(ip, port, 1.3),
+            count=4, timeout=1.3,
+        )
+        good = []
+        for ip, _ms in ranked:
+            ms = http_speed(ip, domain, port, "/", timeout=4.0)
+            if ms is not None:
+                good.append((ip, ms))
+            if len(good) >= 2:
+                break
+        return good
+
+    mapping = {}
+    failed = []
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = {executor.submit(evaluate, d): d for d in domains}
+        for future in as_completed(futures):
+            domain = futures[future]
+            try:
+                good = future.result()
+            except Exception:  # noqa: BLE001
+                good = []
+            if good:
+                mapping[domain] = good
+            else:
+                failed.append(domain)
+    return mapping, failed
+
+
 class NetAccelManager:
     """一个加速器实例（github 或 steam）。三种加速方式：
 
@@ -1875,38 +1914,15 @@ class NetAccelManager:
         mapping = {}
         failed = []
         cache = dict(self._known_good)
-
-        def evaluate(domain):
-            ranked = rank_candidates(
-                domain, self.pool,
-                lambda ip, _dom: tcp_rtt(ip, self.port, 1.3),
-                count=4, timeout=1.3,
-            )
-            good = []
-            for ip, _ms in ranked:
-                ms = http_speed(ip, domain, self.port, "/", timeout=4.0)
-                if ms is not None:
-                    good.append((ip, ms))
-                if len(good) >= 2:
-                    break
-            return good
-
         try:
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                futures = {pool.submit(evaluate, d): d for d in self.domains}
-                for future in as_completed(futures):
-                    domain = futures[future]
-                    try:
-                        good = future.result()
-                    except Exception:  # noqa: BLE001
-                        good = []
-                    if good:
-                        mapping[domain] = good
-                        cache[domain] = [ip for ip, _ms in good]
-                    else:
-                        failed.append(domain)
+            found, failed = direct_mapping(self.name, self.domains, self.pool, self.port)
+        except Exception:  # noqa: BLE001
+            found = {}
         finally:
             self._running = False
+        for domain, good in (found or {}).items():
+            mapping[domain] = good
+            cache[domain] = [ip for ip, _ms in good]
 
         if mapping:
             try:

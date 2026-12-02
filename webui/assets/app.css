@@ -1,4 +1,4 @@
-/* WinToolbox WebView2 外壳 —— 玻璃面板、无描边、照片垫底 */
+﻿/* WinToolbox WebView2 外壳 —— 玻璃面板、无描边、照片垫底 */
 
 :root {
   --ink: #eff3f4;
@@ -575,3 +575,42 @@ input[type="range"] { accent-color: var(--accent); }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .26); background-clip: padding-box; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
+
+/* ---------------------------------------------------------------- 组件详情 */
+.wv { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
+#page-widgets .field .k { min-width: 84px; }
+.choice {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 30px; padding: 0 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .075);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+.choice:hover { background: rgba(255, 255, 255, .12); }
+.choice.on {
+  background: rgba(104, 160, 137, .22);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(104, 160, 137, .5);
+}
+.choice .dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .24); }
+.choice.on .dot { background: var(--accent); }
+.items { display: flex; flex-direction: column; gap: 6px; }
+.item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .055);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.item .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .lineno { color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 12px; }
+.maplist {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 168px; overflow-y: auto;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px; color: var(--ink-2);
+}

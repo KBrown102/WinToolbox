@@ -12,8 +12,10 @@ import functools
 import http.server
 import json
 import os
+import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -24,13 +26,14 @@ BASE_DIR = os.path.dirname(WEBUI_DIR)
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import psutil  # noqa: E402
 import webview  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from modules import (  # noqa: E402
     app_uninstaller, appinfo, autostart, common, disk_cleaner, icon_extract,
     memory_cleaner, net_accel, plugins_host, process_manager, settings,
-    startup_manager, updater,
+    shell_menu, space_monitor, startup_manager, updater,
 )
 
 
@@ -57,8 +60,11 @@ def _runtime_dir():
 
 
 RUNTIME_DIR = _runtime_dir()
-BG_FILE = os.path.join(RUNTIME_DIR, "_bg.jpg")
 BG_STAMP = os.path.join(RUNTIME_DIR, "_bg.stamp")
+BG_EXTS = ("gif", "jpg")
+BG_STALE_EXTS = ("gif", "jpg", "webp", "png")   # 清理时全扫，防早先版本留下的 _bg.webp / _bg.png
+BG_MIME = {"gif": "image/gif", "jpg": "image/jpeg"}
+BG_MAX_FRAMES = 90                              # 动图转 GIF 时最多保留的帧数
 
 MODE_LABELS = {"direct": "直连 IP", "relay": "分片转发", "ca": "证书模式"}
 WINDOW_TITLE = "系统优化工具"
@@ -67,28 +73,108 @@ u32 = ctypes.WinDLL("user32", use_last_error=True)
 
 
 # ------------------------------------------------------------------ 背景图
+def _bg_candidates():
+    """静态图存 _bg.jpg，动图统一存 _bg.gif。"""
+    return [os.path.join(RUNTIME_DIR, "_bg." + ext) for ext in BG_EXTS]
+
+
+def _bg_current():
+    for path in _bg_candidates():
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
+def _clear_bg_files():
+    for ext in BG_STALE_EXTS:
+        path = os.path.join(RUNTIME_DIR, "_bg." + ext)
+        try:
+            if os.path.isfile(path):
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def bg_url():
+    """给前端的相对地址；带 mtime 当版本号，换图后 WebView2 不会拿旧的。"""
+    path = _bg_current()
+    if not path:
+        return ""
+    try:
+        stamp = int(os.path.getmtime(path))
+    except OSError:
+        stamp = 0
+    return "%s?v=%d" % (os.path.basename(path), stamp)
+
+
+def _animated_to_gif(source, target):
+    """把动 WebP / APNG 之类转成 GIF。
+
+    实测 WebView2 的 CSS 背景用动 WebP 只出首帧（`_bg.webp` 正确落地、HTTP 200 image/webp，
+    但窗口画面几乎不变），GIF 正常循环，所以动图统一落成 GIF。
+    """
+    with Image.open(source) as image:
+        duration = int(image.info.get("duration") or 100)
+        count = int(getattr(image, "n_frames", 1))
+        frames = []
+        for index in range(min(count, BG_MAX_FRAMES)):
+            image.seek(index)
+            frame = image.convert("RGBA")
+            if frame.size[0] > 1920 or frame.size[1] > 1920:
+                frame.thumbnail((1920, 1920), Image.LANCZOS)
+            backdrop = Image.new("RGBA", frame.size, (11, 14, 19, 255))
+            backdrop.alpha_composite(frame)
+            frames.append(backdrop.convert("P", palette=Image.ADAPTIVE, colors=256))
+    frames[0].save(target, save_all=True, append_images=frames[1:], duration=duration,
+                   loop=0, disposal=2, optimize=False)
+
+
 def ensure_background():
-    """按配置里那张图生成 _bg.jpg；图片或进程变化才重出，避免每次启动都转码。"""
+    """把配置里那张图准备成前端能直接用的文件。
+
+    静态图缩到 1920 长边转 JPEG（体积小）；动图 GIF 原样复制，动 WebP / APNG 转成 GIF。
+    之前这里一律 `convert("RGB")` 再存 JPEG，动图只剩第一帧，所以换了 gif / webp 看着"不动"。
+    """
     app_conf = settings.load_config().get("app") or {}
     source = (app_conf.get("bgImage") or "").strip()
     if not source or not os.path.isfile(source):
-        if os.path.isfile(BG_FILE):
-            try:
-                os.remove(BG_FILE)
-            except OSError:
-                pass
+        _clear_bg_files()
+        try:
+            if os.path.isfile(BG_STAMP):
+                os.remove(BG_STAMP)
+        except OSError:
+            pass
         return False
     try:
-        stamp = "%s|%d" % (os.path.abspath(source), int(os.path.getmtime(source)))
+        stamp = "%s|%d|%d" % (os.path.abspath(source),
+                              int(os.path.getmtime(source)),
+                              int(os.path.getsize(source)))
         cached = ""
         if os.path.isfile(BG_STAMP):
             with open(BG_STAMP, "r", encoding="utf-8") as handle:
                 cached = handle.read().strip()
-        if cached == stamp and os.path.isfile(BG_FILE):
+        if cached == stamp and _bg_current():
             return True
-        image = Image.open(source).convert("RGB")
-        image.thumbnail((1920, 1920), Image.LANCZOS)
-        image.save(BG_FILE, "JPEG", quality=84)
+
+        _clear_bg_files()
+        with Image.open(source) as probe:
+            animated = bool(getattr(probe, "is_animated", False)) and int(getattr(probe, "n_frames", 1)) > 1
+            fmt = (probe.format or "").upper()
+        if animated:
+            target = os.path.join(RUNTIME_DIR, "_bg.gif")
+            if fmt == "GIF":
+                shutil.copyfile(source, target)
+            else:
+                _animated_to_gif(source, target)
+        else:
+            with Image.open(source) as still:
+                try:
+                    still.seek(0)
+                except Exception:  # noqa: BLE001
+                    pass
+                still = still.convert("RGB")
+                still.thumbnail((1920, 1920), Image.LANCZOS)
+                still.save(os.path.join(RUNTIME_DIR, "_bg.jpg"), "JPEG", quality=84)
         with open(BG_STAMP, "w", encoding="utf-8") as handle:
             handle.write(stamp)
         return True
@@ -98,19 +184,23 @@ def ensure_background():
 
 # ------------------------------------------------------------------ 状态文案
 def status_text(plugin, section):
-    """卡片状态行。规则照 Tk 版 tab_widgets._status_text_for，抽成纯文本。"""
+    """卡片状态行。只写这个外壳能保证的事实：配置值 + hosts / 注册表里的真实痕迹。
+
+    新外壳不建组件后台实例（space_watch / shelf / 加速器监听都挂在 Tk 主循环上），
+    所以这里不写"运行中"。
+    """
     enabled = bool(section.get("enabled", False))
     if not enabled:
         return "已停用（开关已关闭）"
     kind = plugin.get("statusKind") or "generic"
     if kind == "space":
-        return "运行中 · 阈值 %s GB / 每 %s 分钟检查" % (
+        return "已启用 · 阈值 %s GB / 每 %s 分钟" % (
             section.get("thresholdGB", 15), section.get("intervalMinutes", 30))
     if kind == "shelf":
         roots = section.get("roots") or []
         if not roots:
             return "未配置扫描路径 —— 点卡片进配置加路径"
-        return "运行中 · 配置 %d 个扫描目录" % len(roots)
+        return "已启用 · %d 个扫描目录" % len(roots)
     if kind == "accel":
         key = plugin.get("managerKey") or plugin.get("id") or ""
         mode = MODE_LABELS.get(str(section.get("mode", "direct")), "直连 IP")
@@ -119,9 +209,8 @@ def status_text(plugin, section):
         except Exception:  # noqa: BLE001
             entries = []
         if entries:
-            return "%s · 已加速 %d 个域名 · 每 %s 分钟重测" % (
-                mode, len(entries), section.get("refreshMinutes", 10))
-        return "%s · 校验中…" % mode
+            return "%s · hosts 已写入 %d 个域名" % (mode, len(entries))
+        return "%s · 尚未测速" % mode
     return "已启用"
 
 
@@ -134,6 +223,12 @@ def snapshot():
     for plugin in plugins:
         section = config.get(plugin["section"]) or {}
         enabled = bool(section.get("enabled", False))
+        status = status_text(plugin, section)
+        if plugin["id"] == "shredder":
+            # 粉碎组件的开关就是注册表里那条右键菜单，以真实状态为准
+            installed = _shredder_state()["installed"]
+            enabled = installed
+            status = "右键菜单已注册" if installed else "右键菜单未注册"
         enabled_count += 1 if enabled else 0
         cards.append({
             "id": plugin["id"],
@@ -143,7 +238,7 @@ def snapshot():
             "summary": plugin["summary"] or "（没有声明简介）",
             "detail": plugin["detail"],
             "enabled": enabled,
-            "status": status_text(plugin, section),
+            "status": status,
         })
     app_conf = config.get("app") or {}
     try:
@@ -158,9 +253,180 @@ def snapshot():
         "theme": app_conf.get("theme") or "pine",
         "accent": app_conf.get("accent") or "",
         "bgDim": app_conf.get("bgDim", 30),
-        "hasBg": os.path.isfile(BG_FILE),
+        "bgUrl": bg_url(),
         "errors": ["%s：%s" % (pid, msg) for pid, msg in plugins_host.errors()],
     }
+
+
+# ------------------------------------------------------------------ 组件详情
+_ACCEL_TEST = {"running": False, "key": "", "error": "", "mapping": 0,
+               "failed": [], "finishedAt": 0.0}
+_ACCEL_LOCK = threading.Lock()
+
+
+def _space_state():
+    """最低剩余磁盘的实时读数，组件详情页的状态条用。"""
+    try:
+        path, free = space_monitor.lowest_free_bytes()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": str(exc)}
+    if not path:
+        return {"ok": False, "reason": "读不到磁盘信息"}
+    try:
+        total = int(psutil.disk_usage(path).total)
+    except Exception:  # noqa: BLE001
+        total = 0
+    percent = (float(free) / total * 100) if total else 0.0
+    return {
+        "ok": True, "path": path, "free": int(free), "total": total,
+        "freeText": common.format_bytes(free), "totalText": common.format_bytes(total),
+        "percent": round(percent, 1),
+    }
+
+
+def _shelf_state(section):
+    roots = [str(item) for item in (section.get("roots") or []) if item]
+    return {"roots": roots, "count": len(roots)}
+
+
+def _ca_state_dict():
+    try:
+        made, trusted, thumb = net_accel.ca_state()
+    except Exception:  # noqa: BLE001
+        made, trusted, thumb = False, False, ""
+    return {"made": bool(made), "trusted": bool(trusted), "thumb": thumb or ""}
+
+
+def _accel_state(plugin, section):
+    key = plugin.manager_key or plugin.id
+    names = "GITHUB_DOMAINS" if key == "github" else "STEAM_DOMAINS"
+    try:
+        entries = net_accel.accel_status(key)
+    except Exception:  # noqa: BLE001
+        entries = []
+    mode = str(section.get("mode") or "direct")
+    return {
+        "key": key, "mode": mode, "modeLabel": MODE_LABELS.get(mode, mode),
+        "entries": entries, "domainCount": len(getattr(net_accel, names, []) or []),
+        "ca": _ca_state_dict(),
+    }
+
+
+def _shredder_state():
+    try:
+        installed = bool(shell_menu.is_installed())
+        command = shell_menu.current_command() if installed else ""
+    except Exception as exc:  # noqa: BLE001
+        return {"installed": False, "command": "", "reason": str(exc)}
+    return {"installed": installed, "command": command or ""}
+
+
+def _clean_values(plugin, values):
+    """按组件白名单收字段并转类型；返回 (clean, problems)。"""
+    problems = []
+    clean = {}
+    pid = plugin.id
+    if "enabled" in values:
+        clean["enabled"] = bool(values.get("enabled"))
+    if pid == "space_watch":
+        if "thresholdGB" in values:
+            try:
+                clean["thresholdGB"] = round(max(1.0, float(values.get("thresholdGB"))), 1)
+            except (TypeError, ValueError):
+                problems.append("阈值要填数字（GB）")
+        if "intervalMinutes" in values:
+            try:
+                clean["intervalMinutes"] = max(1, int(values.get("intervalMinutes")))
+            except (TypeError, ValueError):
+                problems.append("检查间隔要填整数分钟")
+    elif pid == "shelf":
+        if "roots" in values:
+            roots = []
+            for item in list(values.get("roots") or []):
+                text = str(item or "").strip()
+                if not text or text in roots:
+                    continue
+                if not os.path.isdir(text):
+                    problems.append("路径不存在：%s" % text)
+                    continue
+                roots.append(text)
+            clean["roots"] = roots
+        if "intervalMinutes" in values:
+            try:
+                clean["intervalMinutes"] = max(1, int(values.get("intervalMinutes")))
+            except (TypeError, ValueError):
+                problems.append("扫描间隔要填整数分钟")
+        for key in ("aiEndpoint", "aiModel", "aiKey", "autoExportPath"):
+            if key in values:
+                clean[key] = str(values.get(key) or "").strip()
+        for key in ("aiEnabled", "aiJsonMode", "dockCorner"):
+            if key in values:
+                clean[key] = bool(values.get(key))
+    elif plugin.status_kind == "accel":
+        if "mode" in values:
+            mode = str(values.get("mode") or "direct").lower()
+            if mode not in MODE_LABELS:
+                problems.append("加速方式只能是 direct / relay / ca")
+            else:
+                clean["mode"] = mode
+        if "refreshMinutes" in values:
+            try:
+                clean["refreshMinutes"] = min(720, max(1, int(values.get("refreshMinutes"))))
+            except (TypeError, ValueError):
+                problems.append("刷新间隔要填 1~720 的整数分钟")
+    return clean, problems
+
+
+def _accel_test_worker(plugin):
+    """直连模式测速并写 hosts；结果记进 _ACCEL_TEST 给前端轮询。"""
+    key = plugin.manager_key or plugin.id
+    if key == "github":
+        domains = list(getattr(net_accel, "GITHUB_DOMAINS", []) or [])
+        pool = list(getattr(net_accel, "GITHUB_IP_POOL", []) or [])
+    else:
+        domains = list(getattr(net_accel, "STEAM_DOMAINS", []) or [])
+        pool = list(getattr(net_accel, "STEAM_IP_POOL", []) or [])
+    mapping, failed, error = {}, [], ""
+    try:
+        mapping, failed = net_accel.direct_mapping(key, domains, pool)
+    except Exception as exc:  # noqa: BLE001
+        error = "%s: %s" % (type(exc).__name__, exc)
+    if mapping:
+        plain = {domain: [ip for ip, _ms in rows] for domain, rows in mapping.items()}
+        try:
+            net_accel.apply_accel(key, plain)
+            net_accel.save_ipcache(key, plain)
+        except Exception as exc:  # noqa: BLE001
+            error = "%s: %s" % (type(exc).__name__, exc)
+    elif not error:
+        error = "全部域名校验失败，hosts 保持原样"
+    with _ACCEL_LOCK:
+        _ACCEL_TEST.update({"running": False, "key": key, "error": error,
+                            "mapping": len(mapping), "failed": list(failed),
+                            "finishedAt": time.time()})
+
+
+def _apply_shredder():
+    """启动时让右键菜单与配置对齐。粉碎组件不依赖 Tk，在这个进程里就能应用。"""
+    try:
+        plugin = plugins_host.get("shredder")
+        if plugin is None:
+            return
+        section = settings.load_config().get(plugin.section) or {}
+        manager = plugins_host.create_manager(plugin, None, {})
+        if manager is not None:
+            manager.apply(section)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _open_shred_window():
+    """调起一个粉碎窗口（独立进程，走 main.py --shred）。"""
+    if getattr(sys, "frozen", False):
+        argv = [sys.executable, "--shred"]
+    else:
+        argv = [sys.executable, os.path.join(BASE_DIR, "main.py"), "--shred"]
+    subprocess.Popen(argv, cwd=BASE_DIR, close_fds=True)
 
 
 # ------------------------------------------------------------------ JS API
@@ -196,6 +462,161 @@ class Api(object):
         card = next((c for c in data["cards"] if c["id"] == plugin_id), None)
         return {"ok": True, "card": card, "count": data["count"],
                 "message": "%s 已%s" % (plugin.name, "启用" if value else "停用")}
+
+    # ---- 组件详情
+    def _plugin_card(self, plugin_id):
+        for card in snapshot()["cards"]:
+            if card["id"] == plugin_id:
+                return card
+        return None
+
+    def _plugin_detail(self, plugin_id):
+        plugin = plugins_host.get(plugin_id)
+        if plugin is None:
+            return {"ok": False, "reason": "没有这个组件：%s" % plugin_id}
+        config = settings.load_config()
+        section = dict(config.get(plugin.section) or {})
+        meta = {"id": plugin.id, "statusKind": plugin.status_kind,
+                "managerKey": plugin.manager_key}
+        data = {
+            "ok": True, "id": plugin.id, "name": plugin.name,
+            "icon": plugin.icon or "▣", "category": plugin.category,
+            "version": plugin.version, "summary": plugin.summary,
+            "detailDesc": plugin.detail_desc or plugin.summary,
+            "section": plugin.section, "detail": plugin.detail,
+            "statusKind": plugin.status_kind, "managerKey": plugin.manager_key,
+            "enabled": bool(section.get("enabled", False)),
+            "status": status_text(meta, section),
+            "values": section,
+        }
+        if plugin.id == "space_watch":
+            data["space"] = _space_state()
+        elif plugin.id == "shelf":
+            data["shelf"] = _shelf_state(section)
+        elif plugin.status_kind == "accel":
+            data["accel"] = _accel_state(plugin, section)
+            with _ACCEL_LOCK:
+                data["test"] = dict(_ACCEL_TEST)
+        elif plugin.id == "shredder":
+            state = _shredder_state()
+            data["shredder"] = state
+            data["status"] = ("右键菜单已注册" if state["installed"]
+                             else "右键菜单未注册")
+        return data
+
+    def plugin_detail(self, plugin_id):
+        return self._plugin_detail(plugin_id)
+
+    def plugin_save(self, plugin_id, values):
+        plugin = plugins_host.get(plugin_id)
+        if plugin is None:
+            return {"ok": False, "reason": "没有这个组件：%s" % plugin_id}
+        if not isinstance(values, dict):
+            return {"ok": False, "reason": "参数不是对象"}
+        clean, problems = _clean_values(plugin, values)
+        if problems:
+            return {"ok": False, "reason": "；".join(problems)}
+        config = settings.load_config()
+        section = config.get(plugin.section)
+        if not isinstance(section, dict):
+            section = {}
+        config[plugin.section] = section
+        section.update(clean)
+        if not settings.save_config(config):
+            return {"ok": False, "reason": "无法写入配置文件"}
+        note = ""
+        if plugin.id == "shredder":
+            manager = plugins_host.create_manager(plugin, None, {})
+            if manager is not None:
+                try:
+                    manager.apply(section)
+                    note = getattr(manager, "message", "") or ""
+                except Exception as exc:  # noqa: BLE001
+                    note = "右键菜单更新失败：%s" % exc
+        data = self._plugin_detail(plugin_id)
+        data["card"] = self._plugin_card(plugin_id)
+        data["note"] = note
+        data["message"] = "%s 配置已保存%s" % (plugin.name, ("（%s）" % note) if note else "")
+        return data
+
+    def plugin_action(self, plugin_id, action, payload=None):
+        plugin = plugins_host.get(plugin_id)
+        if plugin is None:
+            return {"ok": False, "reason": "没有这个组件：%s" % plugin_id}
+        action = str(action or "")
+        payload = payload or {}
+        if action == "space_check":
+            return {"ok": True, "space": _space_state()}
+        if action == "shelf_add_root":
+            return self._pick_folder()
+        if action in ("shelf_refresh", "shelf_export"):
+            return {"ok": False,
+                    "reason": "便签窗口跑在组件自己的进程里，这个外壳只负责改配置"}
+        if action == "accel_test":
+            with _ACCEL_LOCK:
+                if _ACCEL_TEST.get("running"):
+                    return {"ok": False, "reason": "正在测速，等这一轮结束"}
+                _ACCEL_TEST.update({"running": True, "key": plugin.manager_key or plugin.id,
+                                    "error": "", "mapping": 0, "failed": [],
+                                    "finishedAt": 0.0})
+            threading.Thread(target=_accel_test_worker, args=(plugin,),
+                             daemon=True).start()
+            return {"ok": True, "reason": "已开始测速（约 10~30 秒）"}
+        if action == "accel_status":
+            with _ACCEL_LOCK:
+                state = dict(_ACCEL_TEST)
+            section = settings.load_config().get(plugin.section) or {}
+            return {"ok": True, "test": state, "accel": _accel_state(plugin, section)}
+        if action == "accel_clear":
+            key = plugin.manager_key or plugin.id
+            try:
+                net_accel.clear_accel(key)
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "reason": "移除 hosts 条目失败：%s" % exc}
+            return {"ok": True, "accel": _accel_state(plugin, {}),
+                    "reason": "hosts 里的加速条目已移除"}
+        if action == "ca_install":
+            ok, error = net_accel.install_ca()
+            return {"ok": bool(ok), "ca": _ca_state_dict(),
+                    "reason": error or "根证书已装进当前用户的受信任根证书库"}
+        if action == "ca_uninstall":
+            ok, error = net_accel.uninstall_ca()
+            return {"ok": bool(ok), "ca": _ca_state_dict(),
+                    "reason": error or "根证书已从系统信任库移除"}
+        if action == "shred_open":
+            _open_shred_window()
+            return {"ok": True, "reason": "已打开粉碎窗口"}
+        if action in ("menu_install", "menu_remove"):
+            want = action == "menu_install"
+            config = settings.load_config()
+            section = config.get(plugin.section)
+            if not isinstance(section, dict):
+                section = {}
+            config[plugin.section] = section
+            section["enabled"] = want
+            settings.save_config(config)
+            note = ""
+            manager = plugins_host.create_manager(plugin, None, {})
+            if manager is not None:
+                try:
+                    manager.apply(section)
+                    note = getattr(manager, "message", "") or ""
+                except Exception as exc:  # noqa: BLE001
+                    note = "右键菜单操作失败：%s" % exc
+            return {"ok": True, "shredder": _shredder_state(), "reason": note,
+                    "card": self._plugin_card(plugin.id)}
+        return {"ok": False, "reason": "不认识的动作：%s" % action}
+
+    def _pick_folder(self):
+        """只弹目录选择框，不写任何配置。"""
+        try:
+            picked = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "path": "", "reason": "%s: %s" % (type(exc).__name__, exc)}
+        path = picked[0] if picked else ""
+        if not path:
+            return {"ok": True, "path": ""}
+        return {"ok": True, "path": os.path.abspath(path)}
 
     def refresh(self):
         return snapshot()
@@ -412,6 +833,7 @@ class Api(object):
             "theme": app_conf.get("theme") or "pine",
             "accent": app_conf.get("accent") or "",
             "bgImage": app_conf.get("bgImage") or "",
+            "bgUrl": bg_url(),
             "bgDim": int(app_conf.get("bgDim", 30) or 0),
             "closeAction": app_conf.get("closeAction") or "tray",
             "hideHint": bool(app_conf.get("hideHint", True)),
@@ -463,12 +885,12 @@ class Api(object):
         if not settings.save_app(bgImage=path):
             return {"ok": False, "path": "", "reason": "配置写不进去"}
         ensure_background()
-        return {"ok": True, "path": path}
+        return {"ok": True, "path": path, "bgUrl": bg_url()}
 
     def bg_clear(self):
         settings.save_app(bgImage="")
         ensure_background()
-        return {"ok": True}
+        return {"ok": True, "bgUrl": ""}
 
     def pick_dir(self):
         """选缓存目录。"""
@@ -800,6 +1222,7 @@ class TitleDrag(object):
 _API = None
 RPC_METHODS = {
     "bootstrap", "refresh", "toggle", "minimize", "toggle_max", "close", "log",
+    "plugin_detail", "plugin_save", "plugin_action",
     "memory_status", "memory_clean", "memory_purge", "memory_flush",
     "disk_targets", "disk_scan", "disk_clean",
     "open_path", "open_folder",
@@ -828,25 +1251,30 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        # 背景图在配置目录里，不在静态目录里，单独接一下
-        if self.path.split("?")[0].rstrip("/").endswith("_bg.jpg"):
-            self._send_bg()
+        # 背景图在配置目录里，不在静态目录里，单独接一下（静态 jpg，或动图 gif / webp / png）
+        base = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        if base.startswith("_bg.") and base[4:] in BG_EXTS:
+            self._send_bg(base)
             return
         super().do_GET()
 
-    def _send_bg(self):
+    def _send_bg(self, name):
+        path = os.path.join(RUNTIME_DIR, name)
+        if not os.path.isfile(path):
+            self.send_error(404)
+            return
         try:
-            with open(BG_FILE, "rb") as handle:
+            with open(path, "rb") as handle:
                 body = handle.read()
         except OSError:
             self.send_error(404)
             return
         try:
             self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Type", BG_MIME.get(name[4:], "application/octet-stream"))
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Last-Modified", self.date_time_string(
-                os.path.getmtime(BG_FILE)))
+                os.path.getmtime(path)))
             self.end_headers()
             self.wfile.write(body)
         except OSError:
@@ -1016,6 +1444,7 @@ def main():
         _dump = open(os.path.join(RUNTIME_DIR, "_dump.txt"), "w", encoding="utf-8")
         faulthandler.dump_traceback_later(8, repeat=True, file=_dump)
     ensure_background()
+    _apply_shredder()
     api = Api()
     _API = api
     base = serve_webui()
