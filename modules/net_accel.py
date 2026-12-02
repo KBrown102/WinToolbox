@@ -33,9 +33,25 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-IPCACHE_PATH = os.path.join(os.environ.get("APPDATA", ""), "WinToolbox",
-                            "ipcache.json")
-CA_DIR = os.path.join(os.environ.get("APPDATA", ""), "WinToolbox", "ca")
+def _cache_dir(sub):
+    """缓存目录里的子目录；跟着设置页的 cacheDir 走，不写死盘符。"""
+    from modules import settings
+    path = os.path.join(settings.cache_dir(), sub)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def ipcache_path():
+    return os.path.join(_cache_dir("accel"), "ipcache.json")
+
+
+def hosts_backup_path():
+    return os.path.join(_cache_dir("accel"), "hosts-backup.txt")
+
+
+# CA 证书与私钥不随缓存目录搬：根证书已经装进系统信任区，搬走后卸载/重装会对不上，
+# 固定放在配置目录下。
+CA_DIR = os.path.join(os.environ.get("APPDATA", ""), "WildCodeToolbox", "ca")
 CA_CERT_PATH = os.path.join(CA_DIR, "WinToolbox-CA.pem")
 CA_KEY_PATH = os.path.join(CA_DIR, "WinToolbox-CA.key")
 LEAF_DIR = os.path.join(CA_DIR, "leaf")
@@ -65,8 +81,9 @@ FRAG_GAP = 0.03
 
 HOSTS_PATH = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                           "System32", "drivers", "etc", "hosts")
-BACKUP_PATH = os.path.join(os.environ.get("APPDATA", ""), "WinToolbox",
-                           "hosts.backup.txt")
+# 旧版备份文件只用于首次迁移
+BACKUP_LEGACY = os.path.join(os.environ.get("APPDATA", ""), "WinToolbox",
+                             "hosts.backup.txt")
 
 # hosts 读-改-写全局锁：GitHub / Steam 两个加速器并发刷新时互不覆盖
 _HOSTS_LOCK = threading.Lock()
@@ -351,7 +368,7 @@ def tcp_rtt(ip, port=443, timeout=1.5):
 
 def load_ipcache():
     try:
-        with open(IPCACHE_PATH, "r", encoding="utf-8") as handle:
+        with open(ipcache_path(), "r", encoding="utf-8") as handle:
             data = json.load(handle)
         return data if isinstance(data, dict) else {}
     except Exception:  # noqa: BLE001
@@ -360,15 +377,15 @@ def load_ipcache():
 
 def save_ipcache(name, mapping):
     try:
-        directory = os.path.dirname(IPCACHE_PATH)
+        directory = os.path.dirname(ipcache_path())
         if directory and not os.path.exists(directory):
             os.makedirs(directory)
         data = load_ipcache()
         data[name] = mapping
-        tmp = IPCACHE_PATH + ".tmp"
+        tmp = ipcache_path() + ".tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp, IPCACHE_PATH)
+        os.replace(tmp, ipcache_path())
     except Exception:  # noqa: BLE001
         pass
 
@@ -1391,13 +1408,13 @@ def write_hosts(text):
 def _backup_once():
     """首次接管 hosts 前备份（只备份一次，不覆盖已有备份）。"""
     try:
-        if os.path.exists(BACKUP_PATH):
+        if os.path.exists(hosts_backup_path()):
             return
-        directory = os.path.dirname(BACKUP_PATH)
+        directory = os.path.dirname(hosts_backup_path())
         if directory and not os.path.exists(directory):
             os.makedirs(directory)
         original = read_hosts()
-        with open(BACKUP_PATH, "w", encoding="utf-8", newline="\r\n") as handle:
+        with open(hosts_backup_path(), "w", encoding="utf-8", newline="\r\n") as handle:
             handle.write(original)
     except Exception:  # noqa: BLE001
         pass

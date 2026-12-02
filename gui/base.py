@@ -22,7 +22,23 @@ class BaseTab(ttk.Frame):
         super().__init__(master, padding=theme.px(10))
         self.app = app
         self._busy = False
+        self._after_ids = set()
         self.icons = getattr(app, "icons", None) or IconStore(self)
+
+    # ------------------------------------------------------------ 生命周期
+    def after(self, ms, func=None, *args):
+        """登记定时回调，页面被销毁时统一取消，换外观重建不会留下野回调。"""
+        tid = super().after(ms, func, *args)
+        self._after_ids.add(tid)
+        return tid
+
+    def dispose(self):
+        for tid in list(self._after_ids):
+            try:
+                self.after_cancel(tid)
+            except tk.TclError:
+                pass
+        self._after_ids.clear()
 
     # ------------------------------------------------------------ 后台任务
     def run_async(self, func, on_success=None, on_error=None, on_progress=None):

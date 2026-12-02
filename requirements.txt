@@ -2,12 +2,17 @@
 # 安装方式：pip install -r requirements.txt
 #
 # 说明：
-#   1. 图形界面使用 Python 标准库 tkinter，无需额外安装；
+#   1. 主界面是 pywebview + WebView2（webui/）；插件小窗（--app <id>、粉碎窗口）仍用
+#      Python 标准库 tkinter，无需额外安装；
 #   2. 进程/内存相关能力依赖 psutil，是核心依赖；
 #   3. 托盘图标（主程序 + 项目便签）依赖 pystray；
 #   4. 真实程序图标提取 / 便签托盘图标绘制依赖 pillow；
-#   5. 文件粉碎页的“拖文件进页面”依赖 tkinterdnd2。
+#   5. 文件粉碎页的“拖文件进页面”依赖 tkinterdnd2；
+#   6. WebView2 外壳依赖 pywebview（Windows 后端靠 pythonnet/clr），另需系统已装
+#      Microsoft Edge WebView2 运行时（Win10 1803 之后一般自带）。
 psutil>=5.9.0
 pillow>=9.0.0
 pystray>=0.19.0
 tkinterdnd2>=0.4.3
+pywebview>=6.2.0
+pythonnet>=3.0.0

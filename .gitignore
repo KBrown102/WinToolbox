@@ -11,3 +11,7 @@ __pycache__/
 # 运行时产物
 *.log
 logs/
+
+# 界面审视截图（本机工作材料，不进仓库）
+docs/
+shot.png

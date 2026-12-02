@@ -2,7 +2,7 @@
 ; 构建：python tools\build_installer.py
 ; 参数由构建脚本传入：MyAppVersion / MyAppDir（目录版产物）/ MySourceRoot（仓库根）
 
-#define MyAppName "Windows 系统优化工具箱"
+#define MyAppName "WildCode 系统优化工具"
 #define MyAppShort "WinToolbox"
 #define MyAppExeName "WinToolbox.exe"
 #define MyPublisher "WildCode"
@@ -72,5 +72,5 @@ Root: HKCU; Subkey: "Software\Classes\*\shell\WinToolboxShred"; Flags: uninsdele
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\WinToolboxShred"; Flags: uninsdeletekey dontcreatekey
 
 [UninstallDelete]
-; 只清程序目录里 Inno 没记录到的残留，配置目录 %APPDATA%\WinToolbox 保留
+; 只清程序目录里 Inno 没记录到的残留，配置目录 %APPDATA%\WildCodeToolbox 保留
 Type: filesandordirs; Name: "{app}\logs"

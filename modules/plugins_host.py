@@ -45,15 +45,15 @@ def _has_manifest(directory: str) -> bool:
 
 
 def _cache_bundled_plugins(source: str) -> str:
-    """把打包里的插件同步到 %APPDATA%\\WinToolbox\\plugins。
+    """把打包里的插件同步到缓存目录的 plugins（默认 %LOCALAPPDATA%\\WildCodeToolbox\\cache\\plugins）。
 
     onefile 包运行时会解压到 %TEMP%\\_MEIxxxx，那个目录被清理（管家清垃圾、
     父进程被强杀）之后，界面模块就找不到了。同步一份到用户目录，插件不再
     依赖临时解压目录；用户也可以往这个目录里自己丢插件。
     同步失败就退回源目录，不影响启动。
     """
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    dest = os.path.join(base, "WinToolbox", "plugins")
+    from modules import settings
+    dest = os.path.join(settings.cache_dir(), "plugins")
     token = _bundle_token()
     token_file = os.path.join(dest, ".bundle")
     try:
@@ -86,8 +86,8 @@ def plugin_root():
                                       "plugins"))
         meipass = getattr(sys, "_MEIPASS", None)
         bundled = os.path.join(meipass, "plugins") if meipass else ""
-        base = os.environ.get("APPDATA") or os.path.expanduser("~")
-        cached = os.path.join(base, "WinToolbox", "plugins")
+        from modules import settings
+        cached = os.path.join(settings.cache_dir(), "plugins")
         if bundled and os.path.isdir(bundled):
             candidates.append(_cache_bundled_plugins(bundled))
             candidates.append(bundled)

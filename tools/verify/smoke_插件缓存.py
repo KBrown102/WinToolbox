@@ -2,7 +2,7 @@
 """验证插件不再依赖 %TEMP%\\_MEIxxxx 解压目录。
 
 模拟冻结环境：把 plugins 复制成假 _MEIPASS，然后
-    1. plugin_root() 应指向 %APPDATA%\\WinToolbox\\plugins
+    1. plugin_root() 应指向缓存目录里的 plugins
     2. 删掉假 _MEIPASS（模拟管家清垃圾 / 父进程被强杀后目录消失）后
     3. 重新取 plugin_root() + 加载 space_watch 的 ui 模块仍然可用
     4. 缓存命中时不重复复制（令牌相同则跳过）
@@ -34,8 +34,8 @@ def main():
     bundle = os.path.join(fake, "plugins")
     shutil.copytree(src, bundle)
 
-    cache_dir = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
-                             "WinToolbox", "plugins")
+    from modules import settings
+    cache_dir = os.path.join(settings.cache_dir(), "plugins")
     token_file = os.path.join(cache_dir, ".bundle")
     if os.path.isfile(token_file):
         os.remove(token_file)  # 强制这次重新同步，避免上一次的令牌让测试空过

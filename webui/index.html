@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统优化工具</title>
+<link rel="stylesheet" href="assets/app.css">
+<script>
+/* 页面脚本报错先记到后端日志，免得白屏说不清原因 */
+window.__err = [];
+window.addEventListener('error', function (event) {
+  try {
+    window.__err.push(String(event.message) + ' @ ' + (event.filename || '') + ':' + (event.lineno || 0));
+    fetch('/rpc/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['JS错误 ' + event.message + ' @ ' + (event.filename || '') + ':' + (event.lineno || 0)]),
+    });
+  } catch (_) {}
+});
+</script>
+</head>
+<body>
+
+<div id="photo"></div>
+<div id="scrim"></div>
+
+<div class="app">
+  <header class="head glass" id="titlebar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="8" width="19" height="12" rx="2.2"></rect>
+          <path d="M8 8V5.6A3.6 3.6 0 0 1 11.6 2h.8A3.6 3.6 0 0 1 16 5.6V8"></path>
+          <path d="M9.5 14h5"></path>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="title">WildCode 系统优化工具</div>
+        <div class="ver">v3.0 · WebView2</div>
+      </div>
+    </div>
+
+    <div class="head-right">
+      <span class="badge"><i class="dot"></i><span id="admin-text">权限检测中</span></span>
+      <button class="pill" id="btn-refresh" title="刷新当前页">刷新 (F5)</button>
+      <div class="wctl">
+        <button id="btn-min" title="最小化" aria-label="最小化">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btn-max" title="最大化 / 还原" aria-label="最大化">
+          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+        <button id="btn-close" class="close" title="关闭" aria-label="关闭">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="side glass" id="nav">
+    <div class="label">功能导航</div>
+    <div class="nav-item" data-page="memory">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11v2M12 11v2M17 11v2"/></svg></span>内存清理
+    </div>
+    <div class="nav-item" data-page="disk">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14l-1.2 12.5a1.6 1.6 0 0 1-1.6 1.5H7.8a1.6 1.6 0 0 1-1.6-1.5z"/><path d="M4 7h16M9.5 7V5.4A1.4 1.4 0 0 1 10.9 4h2.2a1.4 1.4 0 0 1 1.4 1.4V7"/></svg></span>垃圾清理
+    </div>
+    <div class="nav-item" data-page="process">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 15h3l2-8 3 12 2.5-6 2 3h5"/></svg></span>进程管理
+    </div>
+    <div class="nav-item" data-page="uninstall">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8.5 12h7"/></svg></span>应用卸载
+    </div>
+    <div class="nav-item" data-page="startup">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></svg></span>启动项
+    </div>
+    <div class="nav-item on" data-page="widgets">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span>组件中心
+    </div>
+    <div class="nav-item" data-page="settings">
+      <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" stroke-linecap="round"/></svg></span>设置
+    </div>
+    <div class="side-foot">提示：列表内右键可定位<br>文件目录或打开程序</div>
+  </nav>
+
+  <main class="content glass" id="content">
+    <section class="page" id="page-memory" hidden>
+      <div class="page-head">
+        <h1>内存清理</h1>
+        <span class="sub">摘工作集、清待机列表，两件事的代价不一样</span>
+        <span class="count" id="mem-count">—</span>
+      </div>
+      <div class="page-body">
+        <div class="stat-grid">
+          <div class="stat"><span class="k">物理内存总量</span><span class="v" id="mem-total">—</span></div>
+          <div class="stat"><span class="k">已用内存</span><span class="v" id="mem-used">—</span></div>
+          <div class="stat"><span class="k">可用内存</span><span class="v" id="mem-avail">—</span></div>
+          <div class="stat"><span class="k">内存使用率</span><span class="v" id="mem-percent">—</span></div>
+          <div class="stat"><span class="k">已缓存待机（可回收）</span><span class="v" id="mem-standby">—</span></div>
+          <div class="stat"><span class="k">空闲内存</span><span class="v" id="mem-free">—</span></div>
+          <div class="stat"><span class="k">提交内存（含页面文件）</span><span class="v" id="mem-commit">—</span></div>
+        </div>
+
+        <div class="panel">
+          <div class="bar"><i id="mem-bar"></i></div>
+          <div class="row-actions">
+            <button class="btn" id="mem-refresh">刷新状态</button>
+            <button class="btn primary" id="mem-clean">一键内存清理</button>
+            <button class="btn" id="mem-purge">清空待机列表（深度）</button>
+            <button class="btn" id="mem-flush">仅释放系统文件缓存</button>
+          </div>
+          <p class="note">
+            一键清理只摘进程工作集：腾出来的页面会变成待机缓存或待写回的已修改页，可用内存多半不变。
+            要让「已缓存待机」归零得用清空待机列表，代价是文件缓存失效、常用程序下次打开重新读盘。
+          </p>
+        </div>
+
+        <div class="split">
+          <div class="panel">
+            <h3>运行日志</h3>
+            <div class="log" id="mem-log"></div>
+          </div>
+          <div class="panel">
+            <h3>内存占用前 8 的进程</h3>
+            <div class="table-wrap" id="mem-tops"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-disk" hidden>
+      <div class="page-head">
+        <h1>垃圾清理</h1>
+        <span class="sub">只碰系统与软件产生的临时文件、缓存和日志</span>
+        <span class="count" id="disk-count">—</span>
+      </div>
+      <div class="page-body">
+        <div class="row-actions">
+          <button class="btn" id="disk-scan">重新扫描</button>
+          <button class="btn ghost" id="disk-all">全选</button>
+          <button class="btn ghost" id="disk-none">全不选</button>
+          <button class="btn danger" id="disk-clean">清理选中项</button>
+        </div>
+        <div class="panel" style="flex:1 1 0;min-height:0;padding:0;overflow:hidden">
+          <div class="table-wrap" id="disk-table" style="height:100%"></div>
+        </div>
+        <div class="panel" style="flex:0 0 auto">
+          <h3>运行日志</h3>
+          <div class="log" id="disk-log" style="height:104px;flex:none"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-process" hidden>
+      <div class="page-head">
+        <h1>进程管理</h1>
+        <span class="sub">灰显的是系统关键进程，结束它后果自负</span>
+        <span class="count" id="proc-count">—</span>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="proc-refresh">刷新列表</button>
+        <input class="input" id="proc-filter" placeholder="按名称 / PID / 路径筛选" style="max-width:260px">
+        <select class="input" id="proc-sort" style="max-width:130px">
+          <option>内存占用</option>
+          <option>CPU 占用</option>
+          <option>进程名</option>
+          <option>PID</option>
+        </select>
+        <span style="flex:1"></span>
+        <button class="btn" id="proc-detail">查看详情</button>
+        <button class="btn" id="proc-suspend">挂起</button>
+        <button class="btn" id="proc-resume">恢复</button>
+        <button class="btn danger" id="proc-kill">结束进程</button>
+        <button class="btn danger" id="proc-force">强制结束</button>
+      </div>
+      <div class="panel" style="flex:1;padding:0;min-height:0;overflow:hidden">
+        <div class="table-wrap" id="proc-table" style="height:100%"></div>
+      </div>
+      <div class="split" style="flex:none;height:148px">
+        <div class="panel"><h3>进程详情</h3><div class="log" id="proc-detail-box"></div></div>
+        <div class="panel"><h3>运行日志</h3><div class="log" id="proc-log"></div></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-uninstall" hidden>
+      <div class="page-head">
+        <h1>应用卸载</h1>
+        <span class="sub">读的是注册表里的卸载信息，卸载向导由程序自己弹</span>
+        <span class="count" id="un-count">—</span>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="un-refresh">刷新程序列表</button>
+        <input class="input" id="un-filter" placeholder="按名称 / 发布者搜索" style="max-width:280px">
+        <span style="flex:1"></span>
+        <button class="btn" id="un-open">打开安装目录</button>
+        <button class="btn danger" id="un-run">卸载</button>
+        <button class="btn danger" id="un-quiet">静默卸载</button>
+      </div>
+      <div class="panel" style="flex:1;padding:0;min-height:0;overflow:hidden">
+        <div class="table-wrap" id="un-table" style="height:100%"></div>
+      </div>
+      <div class="panel" style="flex:none;height:130px">
+        <h3>运行日志</h3>
+        <div class="log" id="un-log"></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-startup" hidden>
+      <div class="page-head">
+        <h1>启动项</h1>
+        <span class="sub">禁用可逆：备份进工具箱自己的键，随时能还原</span>
+        <span class="count" id="st-count">—</span>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="st-refresh">刷新启动项</button>
+        <button class="btn ghost" id="st-filter">仅显示已启用</button>
+        <span style="flex:1"></span>
+        <button class="btn" id="st-add">添加启动项</button>
+        <button class="btn" id="st-enable">启用</button>
+        <button class="btn" id="st-disable">禁用</button>
+        <button class="btn danger" id="st-delete">删除</button>
+      </div>
+      <div class="panel" style="flex:1;padding:0;min-height:0;overflow:hidden">
+        <div class="table-wrap" id="st-table" style="height:100%"></div>
+      </div>
+      <div class="panel" style="flex:none;height:130px">
+        <h3>运行日志</h3>
+        <div class="log" id="st-log"></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-settings" hidden>
+      <div class="page-head">
+        <h1>设置</h1>
+        <span class="sub">改外观当场生效，不用重启</span>
+        <span class="count" id="set-version">—</span>
+      </div>
+      <div class="page-body" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;align-content:start">
+        <div class="panel">
+          <h3>配色主题</h3>
+          <div class="row-actions" id="set-themes"></div>
+          <div class="field" style="margin-top:4px">
+            <span class="k">主色（强调色）</span>
+            <input type="color" id="set-accent" style="width:44px;height:30px;border:0;background:none;cursor:pointer">
+            <button class="btn sm ghost" id="set-accent-reset">恢复跟随主题</button>
+          </div>
+          <div class="field">
+            <span class="k">背景图</span>
+            <span class="note" id="set-bg-path" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">未设置</span>
+            <button class="btn sm" id="set-bg-pick">选择图片</button>
+            <button class="btn sm ghost" id="set-bg-clear">清除背景</button>
+          </div>
+          <div class="field">
+            <span class="k">背景压暗</span>
+            <input type="range" id="set-dim" min="0" max="100" step="1" style="flex:1">
+            <span class="note" id="set-dim-val" style="width:44px;text-align:right">30%</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>更新</h3>
+          <div class="field">
+            <span class="k">当前版本</span>
+            <span class="note" id="set-cur-version">—</span>
+            <span style="flex:1"></span>
+            <button class="btn sm" id="set-release">打开发布页</button>
+          </div>
+          <div class="field">
+            <span class="k">自动检查</span>
+            <button class="btn sm ghost" id="set-auto">—</button>
+            <span class="note">间隔</span>
+            <input class="input" id="set-interval" style="width:56px;flex:none;text-align:center">
+            <span class="note">小时</span>
+            <button class="btn sm" id="set-interval-save">保存</button>
+            <span style="flex:1"></span>
+            <span class="note" id="set-last">上次检查：—</span>
+          </div>
+          <div class="field">
+            <span class="k">检查结果</span>
+            <span id="set-headline" style="flex:1;font-size:13px">还没检查</span>
+            <button class="btn sm primary" id="set-check">立即检查</button>
+          </div>
+          <p class="note" id="set-detail"></p>
+          <div class="panel" style="background:rgba(0,0,0,.16);padding:10px 12px">
+            <div class="log" id="set-notes" style="max-height:82px;flex:none">点「立即检查」查看 GitHub 上的最新版本与发布说明。</div>
+          </div>
+          <div class="bar"><i id="set-dl-bar"></i></div>
+          <div class="row-actions">
+            <span class="note" id="set-dl-status">—</span>
+            <span style="flex:1"></span>
+            <button class="btn sm ghost" id="set-skip" disabled>跳过此版本</button>
+            <button class="btn sm primary" id="set-download" disabled>下载并安装</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>常规</h3>
+          <div class="field">
+            <span class="k">开机自启</span>
+            <button class="btn sm ghost" id="set-autostart">—</button>
+            <span class="note">登记到当前用户启动项，不写系统级</span>
+          </div>
+          <div class="field" style="align-items:flex-start">
+            <span class="k" style="padding-top:6px">关闭窗口时</span>
+            <div style="display:flex;flex-direction:column;gap:8px" id="set-close-group"></div>
+          </div>
+          <div class="field">
+            <span class="k">缓存目录</span>
+            <span class="note" id="set-cache" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</span>
+            <button class="btn sm" id="set-cache-pick">更改</button>
+            <button class="btn sm ghost" id="set-cache-reset">恢复默认</button>
+            <button class="btn sm ghost" id="set-cache-open">打开</button>
+          </div>
+          <div class="field">
+            <span class="k">配置目录</span>
+            <span class="note" id="set-config-dir" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</span>
+          </div>
+          <div class="field">
+            <span class="k">重启</span>
+            <button class="btn sm" id="set-restart">重启程序</button>
+            <span class="note">改完缓存目录或外壳卡住时用</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-widgets" hidden>
+      <div class="page-head">
+        <h1>组件中心</h1>
+        <span class="sub">开关即时生效，状态写进 config.json</span>
+        <span class="count" id="count">—</span>
+      </div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <section class="page" id="page-other" hidden>
+      <div class="notice">
+        <b id="other-title">这一页</b><br>
+        还没迁到新外壳，功能仍在旧版界面里，能用但不好看。
+        组件中心这一页已经完成对接，先验效果。
+      </div>
+    </section>
+  </main>
+
+  <footer class="status glass">
+    <span id="status-text">当前功能：组件中心</span>
+    <span class="right">F5 刷新 · Alt+1~6 切页</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="assets/app.js" defer></script>
+</body>
+</html>

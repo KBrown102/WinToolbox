@@ -6,8 +6,8 @@
 两者要一起改（tools/bump_version.py 会同时改）。
 """
 
-APP_TITLE = "Windows 系统优化工具箱"
-__version__ = "2.9.2.0"
+APP_TITLE = "WildCode 系统优化工具"
+__version__ = "3.1.0.0"
 APP_VERSION = "v%s" % ".".join(__version__.split(".")[:2])  # v2.9
 APP_ID = "WinToolbox"
 PUBLISHER = "WildCode"

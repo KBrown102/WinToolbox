@@ -27,6 +27,29 @@ def launch_command():
     return '"%s" "%s"' % (python, entry)
 
 
+def current_command(key_path=RUN_KEY):
+    """Run 键里现在登记的命令行；没登记返回空串。"""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, _kind = winreg.QueryValueEx(key, VALUE_NAME)
+        return value or ""
+    except OSError:
+        return ""
+
+
+def sync(key_path=RUN_KEY):
+    """打包版启动时把登记项改指自己的 exe。
+
+    源码运行时登记的 pythonw + main.py 在换机或删 Python 之后会变成一条死命令，
+    这里只在已开自启、且路径确实不一致时改一次，返回值表示是否动过。
+    """
+    if not getattr(sys, "frozen", False) or not is_enabled(key_path):
+        return False
+    if current_command(key_path) == launch_command():
+        return False
+    return enable(key_path)
+
+
 def is_enabled(key_path=RUN_KEY):
     """当前是否已登记开机自启。"""
     try:

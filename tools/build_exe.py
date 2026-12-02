@@ -22,9 +22,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def hidden_imports():
-    """收集 modules/、gui/ 下所有模块名（含包本身）。"""
+    """收集 modules/、gui/、webui/ 下所有模块名（含包本身）。"""
     names = []
-    for package in ("modules", "gui"):
+    for package in ("modules", "gui", "webui"):
         directory = os.path.join(ROOT, package)
         if not os.path.isdir(directory):
             continue
@@ -44,6 +44,30 @@ def base_args():
         "--version-file", os.path.join(ROOT, "tools", "version_info.txt"),
         "--add-data", "%s;assets" % os.path.join(ROOT, "assets"),
         "--add-data", "%s;plugins" % os.path.join(ROOT, "plugins"),
+        # 界面全部在 webui 里：html/css/js 是数据，app.py 走 hidden-import
+        "--add-data", "%s;webui" % os.path.join(ROOT, "webui"),
+        # pywebview 的 edgechromium 平台是运行时按 gui 选的，静态分析看不到；
+        # 它背后是 pythonnet（clr）与内置 bottle，都要显式带上。
+        # 别用 --collect-submodules webview：那会把 qt/gtk/cef 平台一起收进来，
+        # 反过来把 PyQt5 拖进包里（体积翻倍）。包里自带 hook-webview，
+        # 负责 WebView2Loader.dll 与 js 资源。
+        "--hidden-import", "webview.platforms.edgechromium",
+        "--hidden-import", "clr",
+        "--hidden-import", "clr_loader",
+        "--hidden-import", "pythonnet",
+        "--hidden-import", "bottle",
+        # 只用 EdgeChromium，其余 GUI 后端一律挡在门外
+        "--exclude-module", "PyQt5",
+        "--exclude-module", "PyQt6",
+        "--exclude-module", "PySide2",
+        "--exclude-module", "PySide6",
+        "--exclude-module", "qtpy",
+        "--exclude-module", "gi",
+        "--exclude-module", "cefpython3",
+        "--exclude-module", "webview.platforms.qt",
+        "--exclude-module", "webview.platforms.gtk",
+        "--exclude-module", "webview.platforms.cef",
+        "--exclude-module", "webview.platforms.android",
         "--distpath", os.path.join(ROOT, "dist"),
         "--workpath", os.path.join(ROOT, "build"),
         "--specpath", os.path.join(ROOT, "build"),

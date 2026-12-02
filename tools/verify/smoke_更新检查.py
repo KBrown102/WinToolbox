@@ -270,7 +270,10 @@ def main():
         time.sleep(0.6)
 
         # 8. 下载目录默认位置
-        check("默认下载目录在 TEMP 下", os.path.dirname(updater.download_dir()) == tempfile.gettempdir(),
+        from modules import settings as app_settings
+        check("默认下载目录在缓存目录下",
+              os.path.abspath(updater.download_dir()).startswith(
+                  os.path.abspath(app_settings.cache_dir())),
               updater.download_dir())
 
         # 9. 配置保存/读取

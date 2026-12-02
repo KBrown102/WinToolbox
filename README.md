@@ -1,10 +1,11 @@
 # Windows 系统优化工具箱 (WinToolbox)
 
-一个使用 **Python 3 + tkinter** 编写的 Windows 系统优化工具，功能对标「腾讯电脑管家」的核心子集：
+一个 **Python 3 内核 + WebView2 界面** 的 Windows 系统优化工具，功能对标「腾讯电脑管家」的核心子集：
 内存清理、磁盘垃圾清理、进程管理、应用卸载、文件解锁与安全粉碎、开机启动项管理；
-并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速**、**Steam 商城加速** 四个常驻组件，\n外加 **文件粉碎**（走资源管理器右键，不占导航位）。
+并内置 **后台低空间预警**、**项目便签（笺签 · 项目架）**、**GitHub 加速**、**Steam 商城加速** 四个常驻组件，
+外加 **文件粉碎**（走资源管理器右键，不占导航位）。
 
-> **当前版本 v2.9.2.0**：项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
+> **当前版本 v3.1.0.0**：界面外壳从 tkinter 换成 pywebview + WebView2（见 8.12），项目位于 `E:\WorkSpeace\WorkSpeace_Marvis\WinToolbox`。
 > - v2.0：深色**玻璃拟态（毛玻璃 + 圆角卡片）**界面、导航与程序图标全面接入真实 .ico 图标、
 >   列表项支持**右键菜单**、进程/应用列表显示**真实程序图标**、**PyInstaller 单文件 exe**；
 > - v2.1：新增**右下角系统托盘**（CPU/内存占用显示、内存清理、开机自启、退出）、**无边框窗口**
@@ -27,7 +28,13 @@
 >   安装包名都从这里取）；标题栏新增「检查更新」，启动后按间隔静默查 GitHub Releases，发现新版本
 >   把按钮点亮成「有新版本 x.y.z」，点进去能看发布说明、下载、校准 sha256、静默安装；
 >   打包拆成**便携单文件 / 目录版 / 安装包**三种（安装包走 Inno Setup，带开始菜单、桌面图标开关、
->   控制面板卸载项，用户配置留在 `%APPDATA%\WinToolbox` 不删）。见 8.7、8.8、10。`n> - v2.9.2：**文件粉碎从导航页降级成右键组件**——主界面导航由七项砍到六项，资源管理器右键直接出`n>   粉碎窗口（`--shred "%1"`），托盘和组件中心也能开；组件中心多一个开关，关掉即删注册表 verb，`n>   卸载安装包也会清干净。见 8.9。
+>   控制面板卸载项，用户配置留在 `%APPDATA%\WinToolbox` 不删）。见 8.7、8.8、10。
+> - v2.9.2：**文件粉碎从导航页降级成右键组件**——主界面导航由七项砍到六项，资源管理器右键直接出
+>   粉碎窗口（`--shred "%1"`），托盘和组件中心也能开；组件中心多一个开关，关掉即删注册表 verb，
+>   卸载安装包也会清干净。见 8.9。
+> - v3.1：**界面换壳**——Tk 主窗与七个标签页全部退役，改由 pywebview + WebView2 承载 HTML 界面，
+>   六个功能页一页一个静态页面，数据走本机 HTTP RPC；背景图真能透到卡片底下（Tk 做不到的那条边界）。
+>   同时补了单实例唤起、运行期可写目录、托盘与 `--app` 兼容。见 8.12。
 
 - 全部功能均为**本机离线实现**，不联网、不上传任何数据（AI 汇总仅在显式配置 API Key 后才会联网）；
 - 依赖极少（`psutil` + `pillow` + `pystray` + `tkinterdnd2`），开箱即用；
@@ -41,13 +48,16 @@
 | --- | --- |
 | 操作系统 | Windows 7 SP1 / 8 / 8.1 / 10 / 11（64 位或 32 位） |
 | Python | 3.8 及以上（推荐 3.10 ~ 3.12），安装时务必勾选 **Add Python to PATH** |
-| 图形库 | tkinter —— Python 官方安装包自带，无需单独安装 |
-| 第三方依赖 | `psutil`（核心）、`pillow`（图标/托盘绘制）、`pystray`（系统托盘）、`tkinterdnd2`（文件粉碎页拖拽） |
+| 系统组件 | **WebView2 Runtime**（Win10 1803 之后随 Edge 自带；Win10 早期与 Win7/8 需手动装 Evergreen 版，微软已停止 Win7 支持） |
+| 图形库 | tkinter —— 只剩插件小窗（`--app <id>`、粉碎窗口）在用它，Python 官方安装包自带 |
+| 第三方依赖 | `psutil`（核心）、`pillow`（图标/托盘绘制）、`pystray`（系统托盘）、`pywebview` + `pythonnet`（WebView2 外壳，会连带装 `bottle`、`proxy_tools`）、`tkinterdnd2`（文件粉碎窗拖拽） |
 | 权限 | 普通用户可运行；**部分功能需要管理员权限**（见第 4 节） |
 
-> 若 `import tkinter` 报错，说明安装 Python 时取消了 `tcl/tk` 组件，重新运行 Python 安装程序勾选
-> `tcl/tk and IDLE` 即可。缺 `pystray` / `pillow` 时程序仍可运行（托盘与部分图标能力降级），
-> 缺 `tkinterdnd2` 时仅文件粉碎页拖拽不可用。建议执行 `pip install -r requirements.txt` 装齐。
+> 主界面起不来、只剩托盘图标时，先确认机器上有 WebView2 Runtime：命令行跑
+> `reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"`，
+> 没有就去微软官网装 Evergreen Bootstrapper。若 `import tkinter` 报错，说明装 Python 时取消了 `tcl/tk`，
+> 重装勾选 `tcl/tk and IDLE`；缺 `tkinterdnd2` 时仅粉碎窗拖拽不可用（主界面不受影响）。
+> 建议执行 `pip install -r requirements.txt` 装齐。
 
 ## 2. 安装与启动
 
@@ -102,9 +112,11 @@ WinToolbox.exe --app steam_accel      :: 打包后的 exe 同样支持
 | **文件粉碎**（组件，不占导航位） | 在资源管理器里**选中文件 / 文件夹右键「用 WinToolbox 粉碎」**，弹一个小窗口：①**占用检查**：用 Windows 重启管理器（Restart Manager）查出占用文件的进程；②**解除占用**：RmShutdown 关闭占用程序；③**安全粉碎**：1~7 轮随机数据覆写 + 截断 + 随机改名 + 删除；窗口里也能把文件**直接拖进来**批量加列表 | `rstrtmgr.dll` + `secrets` 随机覆写 + `tkinterdnd2` + `shell_menu`（HKCU verb） |
 | **启动项** | 枚举注册表 Run/RunOnce（HKCU/HKLM/32 位视图）与用户/公共启动文件夹；**可逆禁用**（原文备份）、启用、永久删除、新增启动项 | `winreg` + 本地备份目录 |
 | **组件中心** | **卡片化组件列表 + 卡片内嵌滑块开关**：五个组件（后台低空间预警、项目便签、GitHub 加速、Steam 商城加速、文件粉碎右键菜单）以卡片展示，开关**默认关闭**（文件粉碎默认开，关掉即删注册表），开启 / 关闭**即时保存生效**（写入 `%APPDATA%\WinToolbox\config.json`）；**点击卡片进入该组件的详细配置页**（页面可滚动，配置项完整可见可操作） | `space_monitor` + `project_scanner` + `ai_summarize` + `net_accel` |
+| **设置**（v3.0） | **外观**：4 套配色主题（深海 / 石墨 / 松林 / 陶土）、自定义主色、背景图（PNG/JPG/WEBP/GIF 动图）与背景压暗比例；**更新**：原独立检查更新窗口并进来，自动检查开关与间隔、立即检查、发布说明、下载/校验/安装、跳过版本；**常规**：开机自启、关闭窗口行为（收托盘 / 直接退出 / 每次询问）、首次收托盘提示、托盘 CPU/内存显示 | 配色在 `webui\assets\app.css` 里是一组 CSS 变量，四套主题与自定义主色由 `app.js` 写进 `:root`；背景图由 `app.py` 按窗口尺寸 cover 裁成 `_bg.jpg`，页面 `url("_bg.jpg")` 铺底、卡片半透明 + `backdrop-filter`（见 8.12） |
 
 系统托盘（右键图标）：显示主窗口 / 隐藏到托盘 / **显示 CPU/内存占用**（图标数值 + 底部内存条）/
-开机自启开关 / 内存清理 / 退出程序。关闭主窗口默认最小化到托盘，托盘图标双击可重新打开。
+开机自启开关 / 内存清理 / 文件粉碎 / 设置 / 退出程序。关闭主窗口的行为由「设置 › 常规」决定，
+默认收进托盘；Alt+F4 与标题栏关闭按钮走同一套规则。
 
 ## 4. 权限说明
 
@@ -141,7 +153,7 @@ WinToolbox.exe --app steam_accel      :: 打包后的 exe 同样支持
 
 ```
 WinToolbox/
-├─ main.py                      # 程序入口（DPI 适配 + 单实例 + 流守卫 + 启动主窗口）
+├─ main.py                      # 程序入口（单实例 + Win32 唤起已有窗口 + 拉起 WebView2 外壳；--app / --shred 仍走 Tk 小窗）
 ├─ run.bat                      # 一键启动脚本（自动检查/安装依赖）
 ├─ 启动_项目便签.bat            # 只开一个组件的启动脚本（四个组件各一个，见 2. 方式四）
 ├─ 启动_后台低空间预警.bat
@@ -149,13 +161,13 @@ WinToolbox/
 ├─ 启动_Steam商城加速.bat
 ├─ build.bat                    # 一键打包脚本（py -3.12 + PyInstaller，内部调 tools\build_exe.py，默认出便携版+目录版）
 ├─ tools/
-│  ├─ build_exe.py              # 打包入口：--mode portable|onedir|both，自动为 modules\、gui\ 下所有模块补 --hidden-import（见 8.6、10）
+│  ├─ build_exe.py              # 打包入口：--mode portable|onedir|both，自动为 modules\、gui\、webui\ 下所有模块补 --hidden-import，并带 --add-data webui（见 8.6、8.12、10）
 │  ├─ build_installer.py        # 把目录版打成安装包：找 ISCC，调 tools\installer\WinToolbox.iss（见 8.8、10）
 │  ├─ bump_version.py           # 改版本号：同步 appinfo.py 与 version_info.txt（见 8.7）
 │  └─ installer/
 │     ├─ WinToolbox.iss         # Inno Setup 脚本（开始菜单、桌面图标开关、卸载项、保留用户配置）
 │     └─ ChineseSimplified.isl  # 官方简体中文语言包（Inno 自带语言目录里没有）
-├─ requirements.txt             # 依赖清单（psutil / pillow / pystray / tkinterdnd2）
+├─ requirements.txt             # 依赖清单（psutil / pillow / pystray / tkinterdnd2 / pywebview / pythonnet）
 ├─ selftest.py                  # 命令行自检（10 项功能验证，不弹窗）
 ├─ WinToolbox.spec              # PyInstaller 配置（可用 spec 替代命令行打包）
 ├─ README.md                    # 本文件
@@ -186,27 +198,28 @@ WinToolbox/
 │  ├─ appinfo.py                # 版本号单点（__version__ / APP_VERSION / 产品名 / 发布方），别的文件都从这里取
 │  ├─ updater.py                # 更新逻辑：查 GitHub Releases、挑安装包、断点写盘 + sha256 校验、静默安装、检查节奏配置
 │  └─ settings.py               # 组件配置持久化（JSON，默认值合并 + 插件默认值注册）
-├─ gui/                         # 界面层
-│  ├─ base.py                   # 后台任务调度 + 通用控件（表格/日志）
-│  ├─ row_pool.py               # 行对象池（进程页 / 卸载页共用：行复用、增量改值、分批上屏）
-│  ├─ theme.py                  # 玻璃拟态主题：配色、毛玻璃窗口、圆角、字体
-│  ├─ widgets.py                # 自绘控件：圆角卡片、玻璃面板、扁平按钮、图标表格
-│  ├─ frameless.py              # 无边框窗口（拖动 / 边缘缩放 / 最大化）
-│  ├─ window_controls.py        # 自绘标题栏按钮（最小化 / 最大化 / 关闭）
-│  ├─ main_window.py            # 主窗口（六个标签页 + 托盘 + 组件生命周期）
-│  ├─ tab_memory.py             # 内存清理页
-│  ├─ tab_disk.py               # 垃圾清理页
-│  ├─ tab_process.py            # 进程管理页
-│  ├─ tab_uninstall.py          # 应用卸载页
-│  ├─ tab_shredder.py           # 文件粉碎界面本体（主界面不再挂它，由右键窗口与组件详情页调用）`n│  ├─ shred_window.py           # 文件粉碎小窗（`--shred <路径>` 与托盘「文件粉碎…」共用）
-│  ├─ tab_startup.py            # 启动项页
-│  ├─ tab_widgets.py            # 组件中心页（v4：卡片与详情页都由 plugins/ 的 manifest 驱动，页面交给插件自己的 ui 模块）
-│  ├─ plugin_page.py            # 插件界面上下文 PageContext（配置读写 / 后台对象 / 状态栏 / 页面变量）
-│  ├─ toggle_switch.py          # 滑块开关控件（插件界面也能复用，避免循环导入）
-│  ├─ accel_ui.py               # GitHub / Steam 加速的共用界面（两个插件用 ui=gui.accel_ui 引用）
+├─ webui/                       # 新界面外壳（WebView2，见 8.12）
+│  ├─ app.py                    # pywebview 窗口 + 本机 HTTP 服务 + RPC 派发 + 托盘 + 背景图裁切
+│  ├─ index.html                # 单页骨架：标题栏 / 导航 / 内容区 / 状态栏
+│  ├─ assets/
+│  │  ├─ app.css                # 玻璃质感样式与 CSS 变量（四套主题）
+│  │  ├─ app.js                 # 导航、RPC 封装、主题应用、标题栏按钮
+│  │  └─ pages/                 # 六页各一个 js：memory / disk / process / uninstall / startup / settings
+│  └─ 说明.md                   # 换壳结构说明
+├─ gui/                         # 残留的 Tk 部分（只服务插件小窗）
+│  ├─ base.py                   # 后台任务调度 + 通用控件
+│  ├─ theme.py                  # 插件界面配色（四套主题 → 分层色）
+│  ├─ widgets.py                # 圆角卡片、玻璃面板、图标表格
+│  ├─ frameless.py              # 小窗无边框（拖动 / 缩放 / 最大化）
+│  ├─ window_controls.py        # 小窗标题栏按钮（最小化 / 最大化 / 关闭）
+│  ├─ plugin_page.py            # 插件界面上下文 PageContext
+│  ├─ toggle_switch.py          # 滑块开关
+│  ├─ tab_widgets.py            # 组件中心卡片（manifest 驱动）
+│  ├─ accel_ui.py               # GitHub / Steam 加速共用界面
 │  ├─ single_app.py             # `--app <id>` 单组件独立窗口
-│  ├─ update_dialog.py          # 检查更新窗口（内置更新源只读展示、自动检查、发布说明、下载进度、跳过此版本）
-│  └─ shelf.py                  # 项目便签小组件（v5：圆角玻璃卡 + 全部项目滚动 + 整卡 hover/按下反馈 + 托盘并入主托盘）
+│  ├─ tab_shredder.py           # 文件粉碎界面本体
+│  ├─ shred_window.py           # 文件粉碎小窗（`--shred <路径>` 与托盘共用）
+│  └─ shelf.py                  # 项目便签窗口（圆角玻璃卡、滚动、对齐吸附）
 ├─ tools/
 │  ├─ make_assets.py            # 生成 .ico 与导航图标
 │  ├─ version_info.txt          # exe 版本资源（当前 2.9.2.0，无 BOM）
@@ -242,7 +255,7 @@ python tools\verify\smoke_内存页.py       :: 内存页：两段口径显示�
 python tools\verify\smoke_内存口径.py     :: 内存口径核对：可用 = 待机 + 空闲、两个 API 数值一致
 python tools\verify\smoke_插件缓存.py     :: 插件缓存在用户目录：删掉临时解压目录后仍能取到插件与 ui 模块
 python tools\verify\smoke_更新检查.py     :: 更新逻辑 44 项：版本比较、挑安装包、本地假 API 解析、sha256/体积/取消/断点续传、检查节奏、配置落盘
-python tools\verify\smoke_更新弹窗.py     :: 更新弹窗 27 项：内置源只读、三种结果态、进度与速度、按钮开关、跳过版本、标题栏按钮改文案
+python tools\verify\smoke_设置页.py     :: 设置页 17 项：四套调色板与自定义主色、三块面板成形、主题/关闭行为落盘、背景图缩略、更新结果态与按钮开关
 ```
 
 ## 8. 组件中心：项目便签使用说明
@@ -362,8 +375,8 @@ FastGithub 监听的也是 `127.0.0.1:443/80`，和分片转发、证书模式�
 ## 8.2 组件插件化（P1 骨架 + P2 界面与单组件模式）
 
 组件中心里的五个组件（空间预警、项目便签、GitHub 加速、Steam 加速、文件粉碎）不是写死在界面里的分支，
-而是 `plugins/` 下的五个插件目录：列表、开关、详情页全部由 manifest 驱动，
-代码里没有 `if key == "github_accel"` 这种判断。
+而是 `plugins/` 下的五个插件目录：组件中心的卡片、开关、状态由 manifest 渲染，Tk 版详情页
+（`--app <id>` 与独立窗口用）按 manifest 指定的 ui 模块构建，代码里没有 `if key == "github_accel"` 这种判断。
 
 ```
 plugins/
@@ -422,7 +435,9 @@ def build(page):
 两处只差 `page.standalone`（独立窗口没有「返回组件列表」按钮）。
 
 新增一个组件的最小步骤：建目录 → 写 `manifest.json` → 需要后台逻辑就加 `component.py` →
-需要专属界面就加 `ui.py`。不需要改 `tab_widgets.py`、`main_window.py`、`settings.py`。
+需要 Tk 版详情页（`--app <id>` 与独立窗口用）就加 `ui.py`。不需要改 `webui\app.py` 的
+`RPC_METHODS`、`tab_widgets.py`、`settings.py`——新壳的组件中心卡片、开关、状态都是从 manifest 与
+`plugins_host.describe()` 读出来的。
 
 加载容错：manifest 缺失（目录里有 `component.py`）、JSON 写坏、缺 `id`/`name`、`id` 重复，
 都不会让程序启动失败——该组件不进列表，组件中心顶部显示一行「组件 xxx 加载失败：原因」；
@@ -650,7 +665,7 @@ DEFAULT_UPDATE_REPO = "KBrown102/WinToolbox"      # 内置源，跟着程序版�
 UPDATE_URL = "https://github.com/%s/releases"     # 给人点的发布页
 ```
 
-弹窗里那一行是只读的：「更新源（内置，跟着程序版本走）· KBrown102/WinToolbox」。换仓库改这一处，
+更新信息在「设置 › 更新」里，那一行是只读的：「更新源 KBrown102/WinToolbox」。换仓库改 `appinfo.py` 这一处，
 跟着下次发版生效，用户不用动手。
 
 `%APPDATA%\WinToolbox\config.json` 的 `update` 段还能改行为：
@@ -665,8 +680,8 @@ UPDATE_URL = "https://github.com/%s/releases"     # 给人点的发布页
 
 检查时机：启动 1.8 秒后静默查一次；主窗口之后每 30 分钟（`updater.TICK_SECONDS`）醒一次，距上次检查没满
 `interval_hours` 就什么也不做，满了才真查。常驻托盘也不会漏更新，但不会每小时去打 GitHub。
-有新版本就把标题栏「检查更新」改成「有新版本 x.y.z」并点亮，状态栏提示、托盘发通知，**不弹窗**；
-点进去是「版本与自动更新」窗口，显示目标版本、安装包名与体积、发布时间、完整发布说明。
+有新版本只发状态栏提示和托盘通知，不再弹独立窗口；要看详情点「设置 › 更新」，里面有目标版本、
+安装包名与体积、发布时间、完整发布说明和下载按钮。
 
 下载走 `urllib` 流式写 `.part`，界面显示百分比和实时速度；速度低于 40 KB/s 且已过 15 秒，提示先去组件中心开
 GitHub 加速再重试。中断后重试带 `Range` 从 `.part` 续着下，不必从头再来 25 MB。下完先核对 Content-Length，
@@ -681,7 +696,7 @@ GitHub 加速再重试。中断后重试带 `Range` 从 `.part` 续着下，不�
 
 ```bat
 python tools\verify\smoke_更新检查.py   :: 44 项（本地假 API + 假安装包 + 206 续传，不联网）
-python tools\verify\smoke_更新弹窗.py   :: 27 项（内置源只读、三种结果态、进度、按钮、跳过、截图存档）
+python tools\verify\smoke_设置页.py     :: 17 项（调色板 / 面板 / 外观落盘 / 背景图 / 更新结果态）
 ```
 
 发布一个版本的顺序（仓库 `https://github.com/KBrown102/WinToolbox` 已建好）：
@@ -758,6 +773,251 @@ HKCU\Software\Classes\Directory\shell\WinToolboxShred    → 文件夹
 
 自检：`python tools\verify\smoke_文件粉碎.py`（25 项：命令行解析、注册与移除、换路径后自动重写命令、插件契约、真碎一个文件）。
 
+## 8.10 设置页与扁平化配色（v3.0）
+
+### 为什么这么改
+
+旧界面每块面板一条 1px 亮描边，再加渐变和青蓝光斑，看着像三圈线叠在一起；卡片底色和页面底色的
+差值到了 8%，暗色块一层压一层，重量感全在这些描边上。这版把层级换成**明度差**：页面 → 卡片 → 按钮，
+每级只亮 2~3%，描边只比自身底色亮一档；背景只留一处主色柔光，去掉了青色光斑；卡片投影从 alpha 120
+降到 42、模糊半径加大，变成很轻的浮起感。卡片圆角、控件位置都没动，改的是色和线。
+
+第二轮再往下压了一档（参照 dsh / DeepSeek HARNESS 那种「导航和内容几乎透明、只靠标题和留白分区」的做法）：
+分区不再用带边框的 `ttk.LabelFrame`（见下节「去框」），
+页面与分区、按钮与导航项之间只剩明度差，背景图才有地方透出来。
+
+### 调色板
+
+`gui\theme.py` 不再手写一整套十六进制，而是 `build_palette(theme_id, accent)` 从两个输入推出来：
+
+```
+底色 base + 主色 accent
+  ├ BG / BG_TOP / BG_MID     页面渐变（base 到 base+10% 白，顶上一层混 3% 主色）
+  ├ HEADER / NAV / STATUS    骨架面（base+5% / +3% / +4% 白）
+  ├ CARD / CARD_ALT          页面与卡片（base+4.5% / base+7.2% 白，各再混 5% 主色，带一点主题色温）
+  ├ BUTTON / BUTTON_HOVER    按钮（base+11.5% / base+16% 白，混 5~6% 主色）
+  ├ BORDER                   base+9% 白再混 6% 白，只做一丝轮廓
+  └ ACCENT / LIGHT / DARK / SOFT  主色及其深浅档
+```
+
+四套预设：深海（默认，冷蓝）、石墨（中性灰）、松林（灰绿）、陶土（暖棕）。自定义主色只填一个
+`accent`，深浅档、按钮按下色、悬停描边都由它混出来，所以换主色不会出现「按钮还是旧蓝」的割裂。
+
+主题在模块导入时读 `config.json` 的 `app` 段并写进 `C`，控件都在那之后创建；运行中改主题要重启才
+全面生效，设置页里存完会显示「立即重启生效」按钮，就是为了避免半套旧色。
+
+### 去框（v3.0 第二轮）
+
+「框框多」的根子是 ttk 自带的描边和每层各画一块底色。这轮按「只留明度差、不画线」处理：
+
+| 位置 | 改法 |
+| --- | --- |
+| `ttk.LabelFrame`（各页的分区） | `relief="flat"`、`borderwidth=0`、底色改 `C.CARD`（与页面同色），标题从主色改成正文色 + 加粗，分区只剩一行标题 |
+| `ttk.Treeview` | 底色与表头都改 `C.CARD`，`borderwidth=0`，表格不再是一块深色洞 |
+| `ttk.Entry` / `Combobox` / `Scrollbar` | 边框、槽、箭头统一改成 `C.INPUT` / `C.CARD`，不再有对比强烈的槽线 |
+| `RoundedButton` | 边框色等于填充色；普通/悬停/按下/强调只差明度，不再外面套一圈线 |
+| `NavButton` | 未选中项不描边；选中项保留主色填充，悬停只提亮 |
+| `tk.Text`（运行日志） | 底色从 `CARD_DEEP` 改成 `C.CARD`，去掉 1px 高亮边，日志直接浮在页面上 |
+| `TProgressbar` | 槽从 `CARD_DEEP` 改 `C.INPUT`，不再是一条黑槽 |
+
+### 背景图 / 动图
+
+`ambient_background(size, frame)` 优先用 `app.bgImage`：按 cover 比例裁满窗口，再盖一层
+`app.bgDim`（10~90%，默认 30%）的底色，保证上面的字还看得清。这个百分比是**压暗量**，
+越大底图越暗，60 以上基本就把图盖住了，设置页滑杆旁写了这句。
+
+卡片不再画一块死色：`GlassFrame` 从底图按自己的绝对坐标裁一块垫底，卡片本体再压上去，
+不透明度由 `theme.surface_alpha()` 给：有背景图 118/255，没背景图 200/255。
+所以背景有云、有渐变时，面板四周和分区间隙里能看到底图，边缘一圈仍是完整的底色。
+
+这里有一条 Tk 的硬边界：Tk 没有逐控件 alpha，`Frame` / `LabelFrame` / `Treeview` / `Text`
+都必须画实色背景，所以页面上那层 ttk 容器是压不透明的——底图只能从面板缝、侧栏边、状态栏
+这些留白处透出来，做不到网页那种内容区整体透明。要更像「一张图打底」，得把页面拆成窄卡片 + 大留白，
+那是另一轮布局重构。
+
+GIF 逐帧播放，帧间隔取文件自带 duration（夹在 140~400ms），窗口最小化时不排下一帧。
+视频背景做不到：Tk 只认静态位图和 GIF，硬塞 mp4 要外挂解码窗口，代价比收益大。
+
+### 应用图标与署名
+
+`assets\app_256.png` 与 `assets\app.ico` 由 `tools\make_app_icon.py` 生成（Pillow 画圆角箱体 +
+主色提手/锁扣，透明底，1024 超采样后缩到 256 与 ico 的 7 个尺寸）。旧图标是深蓝方块 +「AI生成」
+水印，压在深色标题栏上会多出一块方块。箱体外圈加了一道深藏青描边（宽度按 512 基准算），
+所以在浅色任务栏上也能认出来，不会变成一块白。
+
+标题栏副标题只显示版本号（`v3.0`），工具名是「WildCode 系统优化工具」；设置页底部留「出品：WildCode · wildcode.cn」。
+改图标后重跑 `python tools\make_app_icon.py` 即可再生成两件。
+
+### 设置页
+
+第七个导航项「设置」，三块面板，整页可滚动：
+
+| 面板 | 内容 |
+| --- | --- |
+| 外观 | 四套主题色块、自定义主色（取色器）、恢复跟随主题、背景图选择/清除、背景压暗滑杆（自绘，圆角轨道 + 拖柄，旁注「越大越暗」）、缩略图预览；改动即时生效，没有重启按钮 |
+| 更新 | 当前版本与安装/便携标识、更新源、打开发布页、自动检查开关与间隔、上次检查时间、立即检查、发布说明、进度条、下载并安装、跳过此版本 |
+| 常规 | 开机自启（HKCU Run 项，只显示登记状态，不再贴启动命令）、关闭窗口行为（收托盘 / 直接退出 / 每次询问）、首次收托盘气泡提示、托盘 CPU/内存显示、缓存目录（显示 / 更改 / 恢复默认 / 打开）、配置目录、出品署名 |
+
+`app` 段新增字段（`modules\settings.py` 的 `_defaults()` 是白名单，不加进去会被 `load_config()` 丢掉）：
+
+| 键 | 默认 | 作用 |
+| --- | --- | --- |
+| `theme` | `deep` | 主题 id：deep / graphite / pine / clay |
+| `accent` | 空 | 自定义主色；空表示跟随主题 |
+| `bgImage` | 空 | 背景图绝对路径；文件不存在按没设处理 |
+| `bgDim` | 30 | 背景压暗百分比（越大越暗，60 以上基本盖住底图） |
+| `closeAction` | `tray` | `tray` 收托盘 / `quit` 直接退出 / `ask` 每次询问 |
+| `hideHint` | true | 第一次收托盘是否弹气泡 |
+| `trayMetrics` | true | 托盘图标是否显示 CPU/内存 |
+| `cacheDir` | 空 | 缓存根目录；空表示 `%LOCALAPPDATA%\WildCodeToolbox\cache` |
+
+关闭行为由 `webui\app.py` 的 `Api.close()` 统一处理：读 `app.closeAction`，`tray` 就 `ShowWindow(SW_HIDE)`
+收进托盘并弹一句提示；`quit` 就发 `WM_CLOSE`，1 秒后 `os._exit(0)` 兜底——pywebview 有时把窗口关了
+却不返回 `webview.start()`，进程会挂在后台（hwnd 已是 0、CPU 0）。`ask` 目前按 `tray` 处理，见 8.12「还没做的」。
+原来的独立更新窗口 `gui\update_dialog.py` 已删除，逻辑并入设置页；标题栏只留「刷新 (F5)」。
+
+### 组件卡的两个 bug（v3.0 一并修）
+
+1. `_build_list` 里 `span` 只在主卡分支赋值，后续卡片沿用了上一轮的 `2`，项目便签和 Steam 加速被拉成整行，
+   右半边压在右卡下面，开关跟着被盖掉。`else` 分支补 `span = 1` 后五张卡各就各位。
+2. 卡片行高写死 150，`1020×660` 最小窗口下第三行被内容区裁掉。改为 `_fit_rows()` 跟着列表高度算行高
+   （108~150 之间），矮窗自动压紧，不再需要滚动条。
+
+自检：`python tools\verify\smoke_设置页.py`（调色板分层、三块面板成形、主题/关闭行为落盘、背景图缩略、
+更新结果态与按钮开关；结束时还原 config.json）。
+
+## 8.11 改名、即时换肤、缓存与安装包（v3.0 收尾）
+
+### 名字
+
+界面名统一为「WildCode 系统优化工具」：`modules\appinfo.py` 的 `APP_TITLE`、`tools\version_info.txt`
+的 ProductName、`tools\installer\WinToolbox.iss` 的 `MyAppName` 都改了。标题栏副标题只剩版本号。
+
+可执行文件名仍是 `WinToolbox.exe`：更新源资产名、安装包输出名 `WinToolbox-Setup-<版本>.exe`、
+AppId 都挂在它上面，改文件名会连带改发布流程，这一轮没动。
+
+### 换外观（v3.1 起）
+
+新壳里换主题就是改 CSS 变量：`app.js` 的 `applyLook(theme, accent)` 把配色写进 `:root` 的
+`--bg` / `--card` / `--accent` 这一组变量，页面当场变色，不重建 DOM，也不重启进程。
+背景图与压暗走 `bg_set`：后端按当前窗口尺寸把图 cover 裁成 `_bg.jpg`，前端换一次 `url()`；
+拖压暗滑杆只改 `--bg-dim` 一个变量。
+
+v3.0 那套 Tk 版的「原地重建」（存 page key → dispose 各页 → 重搭标题栏/导航/内容区）随 `main_window.py`
+一起删了；它的问题（窗口闪一下、滚动位置和筛选条件全丢）也跟着没了。
+
+### 缓存
+
+磁盘上的缓存有三类：更新包下载（`cache\updates`）、打包版插件解压副本（`cache\plugins`）、
+加速器的 IP 缓存与 hosts 备份（`cache\accel`）。图标缓存只在内存里（`modules\icon_extract.py`，
+上限 600 条，退出即清），不占盘。
+
+CA 根证书和私钥不放在缓存目录，固定在 `%APPDATA%\WildCodeToolbox\ca`：证书已经装进系统信任区，
+跟着缓存目录搬会导致卸载/重装对不上。
+
+缓存根目录默认 `%LOCALAPPDATA%\WildCodeToolbox\cache`，配置项 `app.cacheDir`，设置页常规块能看路径、
+改目录、恢复默认、直接打开。改成别的盘只影响新下载，旧目录里的残留要自己清。
+
+配置目录从 `%APPDATA%\WinToolbox` 迁到 `%APPDATA%\WildCodeToolbox`：模块导入时若新目录没有 config.json，
+就从旧目录复制一份，旧目录保留不动。
+
+### 安装包与签名
+
+PyInstaller 打出来的 `WinToolbox.exe` 自带 Python 运行时，目标机器不用装 Python，也不用命令行启动；
+源码运行时才会显示「pythonw + main.py」那种启动命令，那个显示已经从设置页去掉。
+
+安装包由 `tools\build_installer.py` 调 Inno Setup 6 生成（本机 ISCC 在
+`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`），产物 `dist\WinToolbox-Setup-<版本>.exe`。
+
+签名用的是本机自签的开发证书（`CN=WildCode, O=WildCode, C=CN`，在 `Cert:\CurrentUser\My`，
+公钥导出到 `dist\WildCode-Dev-CodeSigning.cer`），三个产物都盖了 SHA256 + DigiCert 时间戳。
+自签证书不在受信任根里，`Get-AuthenticodeSignature` 返回 UnknownError，SmartScreen 照样会提示
+「未知发布者」。要消掉提示只有买 OV/EV 代码签名证书，把 pfx 装进证书库后重签一遍，签名流程本身已验证可用。
+
+## 8.12 换界面外壳：pywebview + WebView2（v3.1）
+
+### 为什么换
+
+8.10 末尾写的那个边界是真的挡路：Tk 的 `Frame` / `LabelFrame` / `Treeview` / `Text` 必须画实色背景，
+没有逐控件 alpha，所以背景照片只能从面板缝里露一点，内容区永远是一块压上去的板子。试过把每层垫一张
+从底图裁下来的 `PhotoImage`，连滚动、重排、切页都要重算，效果还是一层层色块。
+
+这一版把界面整个搬到 WebView2：窗口、标题栏、页面都是 HTML/CSS，背景图直接铺在页面底层，
+卡片用半透明底 + `backdrop-filter`，照片能真透上来。Python 只做数据和动作，界面不参与。
+
+### 分工
+
+| 层 | 是什么 | 在哪 |
+| --- | --- | --- |
+| 窗口 | pywebview 6.2.1（Windows 上走 WebView2 + pythonnet/clr） | `webui\app.py` 的 `main()` |
+| 页面 | 静态 HTML/CSS/JS，无框架无构建 | `webui\index.html`、`webui\assets\` |
+| 数据 | 本机 HTTP 服务，标准库 `ThreadingTCPServer` 子类 | `webui\app.py` 的 `_QuietHandler` / `serve_webui` |
+| 业务 | 原有 `modules\` 原样复用，一行没改 | `modules\` |
+
+页面和后端之间没有 `js_api`、没有 `evaluate_js`，只有一条 HTTP：
+
+```
+POST /rpc/<方法名>   body: JSON 数组（就是参数列表）
+→ {"ok": true, "data": ...}  或  {"ok": false, "error": "..."}
+```
+
+`RPC_METHODS` 是白名单（约 40 个），`do_POST` 里按名字 `getattr` 派发，没在白名单里的一律 404。
+服务只绑 `127.0.0.1`，端口默认 8765，被占就往后找，实际地址写在运行期目录的 `_port.txt`。
+
+### 七个踩过的坑（都已在代码里修掉）
+
+| 症状 | 根因 | 修法 |
+| --- | --- | --- |
+| 所有 RPC 30 秒超时，页面全空 | 用了 `js_api=api`：pywebview 会递归遍历 Api 对象生成 JS 代理，而 `Api.window` 指回 WebView，钻进 `window.native.*` 无限递归，线程攥着 GIL 不放，同进程的 HTTP 线程全被饿死 | 去掉 `js_api`，全部走 HTTP |
+| 两个实例都"启动成功"但页面连不上 | Windows 的 `SO_REUSEADDR` 允许两个进程绑同一端口，先绑的那个收不到连接 | `_Bind` 里 `allow_reuse_address = os.name != "nt"`，绑之前用 `connect_ex` 预探测端口 |
+| 表格横向溢出，右侧列被切 | `table-layout: auto` 下固定 px 列宽只会把表撑宽 | `table-layout: fixed` + 百分比列宽 + `.table-wrap` 隐藏横向滚动 |
+| 设置页两块面板叠在一起 | `.page-body` 是 flex 容器，子项被 `flex-shrink` 压扁，高度塌成 0 后互相覆盖 | `.page-body > * { flex: 0 0 auto }`，只让 `.split` 吃剩余高度；设置页改两列 grid |
+| 拖标题栏窗口不动 | `-webkit-app-region: drag` 在 WebView2 + pywebview 无边框窗口里不生效 | 自己算：按住标题栏时记下鼠标与窗口位置，`SetWindowPos` 跟随 |
+| 托盘点了没反应 | `pystray` 的菜单回调在它自己的线程里，直接操作 Tk/窗口会跨线程 | `TrayIcon` 加可选 `dispatcher`，外壳传 `lambda cb: cb()`，源码 Tk 版仍走 `root.after` |
+| 点关闭后窗口没了、进程还在 | 发 `WM_CLOSE` 后 pywebview 有时不返回 `webview.start()`，主线程停在收尾，`tray.stop()` 也等不到 | `close` 里加 1 秒兜底 `os._exit(0)`；实测 3.5 秒内退干净、退出码 0 |
+
+### 运行期文件放哪
+
+源码运行时文件在项目里，打包后程序目录是只读的（`Program Files`），所以这些东西统一挪到
+`%APPDATA%\WildCodeToolbox\shell`：`_bg.jpg`（背景图裁好的副本）、`_bg.stamp`、`_port.txt`、
+`_serve_err.txt`、`_tray.txt`。目录不可写时退到 `%TEMP%\WinToolboxShell`。
+
+### 单实例与唤起
+
+`main.py` 先 `SingleInstance().acquire()`（互斥量 `Local\WinToolbox.SingleInstance.Mutex`），
+拿不到就 `FindWindowW(None, "系统优化工具")` + `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`
+把已有窗口提到前面；实在找不到再弹一个 Win32 `MessageBoxW` 说"已经在运行"。这条路径不依赖 Tk，
+所以重复双击不会再出现两个空窗口。
+
+### 托盘
+
+删掉 `gui\main_window.py` 之后，低空间预警原来靠主窗口 `after()` 弹的通知会静默。补的办法是
+`webui\app.py` 里起一个 `TrayIcon`（复用 `modules\tray.py`），菜单四项：显示/隐藏、清内存、退出、
+开机自启勾选。`pystray` 起不来时写 `_tray.txt` 记 `started=False`，不拦主流程。
+
+### 删掉了什么
+
+`gui\` 下只服务 Tk 主窗的十个文件已删：`main_window.py`、`tab_memory.py`、`tab_disk.py`、
+`tab_process.py`、`tab_uninstall.py`、`tab_startup.py`、`tab_settings.py`、`frameless.py`、
+`window_controls.py`、`row_pool.py`。备份在 `E:\WorkSpeace\WorkSpeace_Marvis\_backup\WinToolbox_tk_20261203.zip`。
+
+留在 `gui\` 的是插件小窗那一套：`theme.py`（插件界面配色）、`widgets.py`、`base.py`、
+`toggle_switch.py`、`plugin_page.py`、`single_app.py`（`--app <id>`）、`shelf.py`、`shred_window.py`、
+`tab_shredder.py`、`shelf` 相关。`WinToolbox.exe --app shelf` 这类单组件窗口仍是 Tk，还没搬。
+
+### 还没做的
+
+- 组件中心的"打开配置"目前只提示"配置页还在旧版里"——组件详情页（阈值、扫描路径这些）仍在 `--app <id>` 的 Tk 小窗，新壳里没有对应页面；
+- 页面是静态文件，换主题靠 `config.json` 的 `theme`/`accent` 生成 CSS 变量，改完要刷新页面才生效（不重启进程）；
+- 打包体积涨了：目录版 87 MB、单文件 38 MB、安装包 28 MB（旧版分别是 82 / 35 / 25 MB），多出来的是 WebView2 的 Python 绑定和 bottle/proxy_tools。
+
+### 改这部分代码前要知道的
+
+改后端看 `webui\app.py` 里的 `Api`、`RPC_METHODS`、`_QuietHandler.do_GET/do_POST`、`TitleDrag`、`start_tray`；
+改前端看 `webui\index.html`、`assets\app.js`、`assets\app.css`、`assets\pages\<页>.js`。
+打包时 `tools\build_exe.py` 会带 `--add-data webui;webui` 和 pywebview 的 hidden-import，
+并且显式排掉 PyQt/PySide/GTK/CEF——用 `--collect-submodules webview` 会把 Qt 拖进来，包直接涨到几百 MB。
+
 ## 9. 常见问题
 
 
@@ -806,10 +1066,10 @@ python tools\build_installer.py              :: 目录版 → 安装包（需要
 
 | 模式 | 产物 | 用途 |
 | --- | --- | --- |
-| `--mode portable` | `dist\WinToolbox.exe`（约 35 MB） | 单文件，发给别人直接双击跑；每次启动解压到 `%TEMP%\_MEIxxxx` |
-| `--mode onedir` | `dist\WinToolbox\WinToolbox.exe`（目录约 82 MB） | 安装包的原料；没有临时解压目录，启动快，不怕清理软件 |
+| `--mode portable` | `dist\WinToolbox.exe`（约 38 MB） | 单文件，发给别人直接双击跑；每次启动解压到 `%TEMP%\_MEIxxxx` |
+| `--mode onedir` | `dist\WinToolbox\WinToolbox.exe`（目录约 87 MB） | 安装包的原料；没有临时解压目录，启动快，不怕清理软件 |
 | `--mode both` | 上面两个 | 默认 |
-| `tools\build_installer.py` | `dist\WinToolbox-Setup-<版本>.exe`（约 25 MB） | 正式安装包，见 8.8 |
+| `tools\build_installer.py` | `dist\WinToolbox-Setup-<版本>.exe`（约 28 MB） | 正式安装包，见 8.8 |
 
 `build_installer.py` 会依次找 `%INNO_SETUP_ISCC%`、`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`、
 `C:\Program Files (x86)\Inno Setup 6\ISCC.exe`、`C:\Program Files\Inno Setup 6\ISCC.exe`、PATH 里的 `iscc`；
@@ -823,6 +1083,11 @@ Get-Process WinToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
 ```
 
 `--add-data "plugins;plugins"` 必须带上，否则 exe 里没有组件插件目录，组件中心会是空的。
+外壳的静态页面同理：`--add-data "webui;webui"` 少一行，起窗口后页面就是白的（服务起来了但找不到 `index.html`）。
+pywebview 的 Windows 后端还要补 hidden-import：`webview.platforms.edgechromium`、`clr`、`clr_loader`、
+`pythonnet`、`bottle`（这几条 `tools\build_exe.py` 里已经写死），并且显式 `--exclude-module`
+掉 PyQt5/PyQt6/PySide2/PySide6/qtpy/gi/cefpython3——`--collect-submodules webview` 会顺着 hook 把整套 Qt 拖进包，
+体积从 87 MB 涨到几百 MB，还容易在客户机上崩。
 插件目录在打包后按这个顺序找：**exe 同级的 `plugins/`（优先）** → `%APPDATA%\WinToolbox\plugins`（包内那份的缓存）→ 包内解压目录。
 所以想把 exe 发给别人、只带自选组件时，在 exe 旁边放一个 `plugins` 目录即可覆盖；平时往 `%APPDATA%\WinToolbox\plugins` 丢插件也行。
 

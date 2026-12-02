@@ -33,6 +33,7 @@ class GlassScene(tk.Canvas):
         self._photo = None
         self._size = (0, 0)
         self._frames = []
+        self._bg_frame = 0
         self._job = None
         self.bind("<Configure>", self._on_configure)
 
@@ -71,7 +72,7 @@ class GlassScene(tk.Canvas):
         width, height = self._size
         if width <= 1 or height <= 1:
             return
-        image = theme.ambient_background((width, height))
+        image = theme.ambient_background((width, height), self._bg_frame)
         if self._radius > 0:
             mask = Image.new("L", (width, height), 0)
             ImageDraw.Draw(mask).rounded_rectangle(
@@ -88,6 +89,25 @@ class GlassScene(tk.Canvas):
                 frame.refresh_backdrop()
             except tk.TclError:
                 pass
+        self._schedule_animation()
+
+    def _schedule_animation(self):
+        if self._job:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        if theme.background_frames() <= 1:
+            return
+        if not self.winfo_ismapped():
+            return
+        self._job = self.after(theme.background_frame_ms(), self._next_frame)
+
+    def _next_frame(self):
+        self._job = None
+        self._bg_frame += 1
+        self.redraw()
 
 
 # ---------------------------------------------------------------- 玻璃卡片
@@ -106,10 +126,12 @@ class GlassFrame(tk.Frame):
         shadow=True,
         scene=None,
         transparent_key=None,
+        alpha=None,
     ):
         super().__init__(master, bg=fill)
         self._scene = scene if scene is not None else _find_scene(master)
         self._fill = fill
+        self._alpha = alpha
         self._radius = theme.px(radius)
         self._edge = theme.px(edge)
         self._gradient = gradient
@@ -147,6 +169,8 @@ class GlassFrame(tk.Frame):
         self._job = self.after(delay, self._render)
 
     def _render(self):
+        if not self.winfo_exists():
+            return
         width = self.winfo_width()
         height = self.winfo_height()
         if width <= theme.px(6) or height <= theme.px(6):
@@ -154,7 +178,12 @@ class GlassFrame(tk.Frame):
 
         base = None
         if self._scene is not None:
-            base = self._scene.crop(self.winfo_x(), self.winfo_y(), width, height)
+            try:
+                left = self.winfo_rootx() - self._scene.winfo_rootx()
+                top = self.winfo_rooty() - self._scene.winfo_rooty()
+            except tk.TclError:
+                left, top = self.winfo_x(), self.winfo_y()
+            base = self._scene.crop(left, top, width, height)
         if base is None:
             base = Image.new("RGBA", (width, height), theme.rgb(self._fill))
 
@@ -163,17 +192,21 @@ class GlassFrame(tk.Frame):
             ImageDraw.Draw(shadow).rounded_rectangle(
                 [theme.px(2), theme.px(3), width - 1 - theme.px(2), height - 1],
                 radius=self._radius,
-                fill=(0, 0, 0, 120),
+                fill=(0, 0, 0, 30),
             )
-            base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(theme.px(5))))
+            base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(theme.px(8))))
 
+        alpha = self._alpha if self._alpha is not None else (
+            theme.surface_alpha() if self._scene is not None else 255
+        )
         body = theme.rounded_image(
             (width, height),
             radius=self._radius,
             fill=self._fill,
             gradient=self._gradient,
-            border=self._border,
-            highlight=self._highlight,
+            border=None if self._border == self._fill else self._border,
+            highlight=self._highlight and alpha >= 200,
+            fill_alpha=alpha,
         )
         base.alpha_composite(body)
         self._photo = ImageTk.PhotoImage(base, master=self)
@@ -182,14 +215,8 @@ class GlassFrame(tk.Frame):
 
 
 def _auto_border(fill, gradient):
-    """按卡片底色自动选择低对比高光描边色。"""
-    if gradient:
-        return C.ACCENT_SOFT
-    if fill in (C.HEADER, C.STATUS):
-        return "#2b3852"
-    if fill == C.NAV:
-        return "#263247"
-    return "#30405e"
+    """不描边：卡片只靠明度差和投影分层，避免一圈圈亮线压住背景图。"""
+    return fill
 
 
 def _find_scene(widget):
@@ -348,22 +375,26 @@ class NavButton(tk.Canvas):
         if active:
             fill = None
             gradient = (C.ACCENT, C.ACCENT_DARK)
-            border = C.ACCENT_LIGHT
+            border = None
             text_color = "#ffffff"
         else:
+            # 未选中的导航项不再描边，只用明度差和页面分开
             fill = C.NAV_ITEM_HOVER if hover else C.NAV_ITEM
             gradient = None
-            border = "#3a4d78" if hover else "#2a3a5c"
+            border = fill
             text_color = C.TEXT if hover else C.TEXT_DIM
 
+        # 行底与导航面板同色：未选中的导航项不再有独立底板，只有名字和图标
         base = Image.new("RGBA", (width, height), theme.rgb(self._parent_fill))
+
         body = theme.rounded_image(
             (width, height),
             radius=theme.px(11),
             fill=fill or C.NAV_ITEM,
             gradient=gradient,
             border=border,
-            highlight=True,
+            highlight=False,
+            fill_alpha=205 if active else (58 if hover else 0),
         )
         base.alpha_composite(body)
         self._photo = ImageTk.PhotoImage(base, master=self)
@@ -403,6 +434,11 @@ class RoundedButton(tk.Label):
         self._photo = None
         import tkinter.font as tkfont
         self._tk_font = tkfont.Font(font=theme.font(9, accent))
+        if "bg" not in kwargs:
+            try:
+                kwargs["bg"] = master.cget("bg")
+            except tk.TclError:
+                pass
         super().__init__(
             master,
             text=text,
@@ -464,18 +500,19 @@ class RoundedButton(tk.Label):
         height = self._pad_y * 2 + theme.px(20)
         gradient = None
 
+        # 边框与填充同色：按钮只靠明度区分，不再外面套一圈线
         if self._state == "disabled":
-            fill, border, fg = C.CARD_DEEP, "#2a3852", C.TEXT_MUTED
+            fill, border, fg = C.CARD_DEEP, C.CARD_DEEP, C.TEXT_MUTED
         elif self._accent:
-            fill, border, fg = (None, C.ACCENT_LIGHT, "#ffffff") if self._state == "hover" else (
-                None, C.ACCENT_SOFT, "#ffffff")
+            fill, border, fg = (None, C.ACCENT, "#ffffff") if self._state == "hover" else (
+                None, C.ACCENT, "#ffffff")
             gradient = (C.ACCENT, C.ACCENT_DARK)
         elif self._state == "hover":
-            fill, border, fg = C.BUTTON_HOVER, "#3d4f74", C.TEXT
+            fill, border, fg = C.BUTTON_HOVER, C.BUTTON_HOVER, C.TEXT
         elif self._state == "pressed":
-            fill, border, fg = C.ACCENT_DARK, C.ACCENT_SOFT, "#ffffff"
+            fill, border, fg = C.ACCENT_DARK, C.ACCENT_DARK, "#ffffff"
         else:
-            fill, border, fg = C.BUTTON, "#2f3f60", C.TEXT
+            fill, border, fg = C.BUTTON, C.BUTTON, C.TEXT
 
         image = theme.rounded_image(
             (width, height),

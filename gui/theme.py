@@ -20,6 +20,7 @@ from tkinter import ttk
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageTk
 
 from modules import paths
+from modules import settings as app_settings
 
 FONT = "Microsoft YaHei UI"
 RADIUS = 16
@@ -27,6 +28,140 @@ EDGE = 6
 KEY_COLOR = "#01030a"
 
 SCALE = 1.0
+
+# ---------------------------------------------------------------- 调色板
+# 一套底色 + 一个强调色，其余层级由明度差推出来：卡片比页面亮 3~5%，
+# 按钮再亮一点，描边只比卡片亮一点点。层级靠底色差，不靠黑框。
+THEMES = {
+    "deep": {"label": "深海", "base": "#0d1420", "accent": "#6f93cd", "tint": "#9db4d6"},
+    "graphite": {"label": "石墨", "base": "#111316", "accent": "#8a95a6", "tint": "#a9b3bf"},
+    "pine": {"label": "松林", "base": "#0e1413", "accent": "#68a089", "tint": "#9dbfae"},
+    "clay": {"label": "陶土", "base": "#141110", "accent": "#bd875e", "tint": "#c9a887"},
+}
+THEME_ORDER = ["deep", "graphite", "pine", "clay"]
+
+
+def _hex(value):
+    value = value.lstrip("#")
+    return "#%02x%02x%02x" % (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
+
+
+def mix(color_a, color_b, ratio):
+    """把 color_b 按 ratio 混进 color_a（0 全是 a，1 全是 b）。"""
+    a = rgb_plain(color_a)
+    b = rgb_plain(color_b)
+    ratio = max(0.0, min(1.0, ratio))
+    return "#%02x%02x%02x" % tuple(int(round(a[i] + (b[i] - a[i]) * ratio)) for i in range(3))
+
+
+def rgb_plain(value):
+    value = value.lstrip("#")
+    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def build_palette(theme_id="deep", accent=None):
+    conf = THEMES.get(theme_id) or THEMES["deep"]
+    base = conf["base"]
+    main = _hex(accent) if accent else conf["accent"]
+    white = "#ffffff"
+    palette = {
+        "BG": base,
+        "BG_TOP": mix(mix(base, white, 0.10), main, 0.03),
+        "BG_MID": mix(base, white, 0.035),
+        "HEADER": mix(base, white, 0.05),
+        "NAV": mix(base, white, 0.03),
+        "NAV_ITEM": mix(base, white, 0.06),
+        "NAV_ITEM_HOVER": mix(base, white, 0.11),
+        "CARD": mix(mix(base, white, 0.045), main, 0.05),
+        "CARD_ALT": mix(mix(base, white, 0.072), main, 0.05),
+        "CARD_DEEP": mix(base, white, 0.028),
+        "STATUS": mix(base, white, 0.04),
+        "INPUT": mix(mix(base, white, 0.05), main, 0.04),
+        "BUTTON": mix(mix(base, white, 0.115), main, 0.05),
+        "BUTTON_HOVER": mix(mix(base, white, 0.16), main, 0.06),
+        "ACCENT": main,
+        "ACCENT_DARK": mix(main, "#000000", 0.22),
+        "ACCENT_LIGHT": mix(main, white, 0.24),
+        "ACCENT_SOFT": mix(main, base, 0.74),
+        "TEXT": mix(white, conf["tint"], 0.10),
+        "TEXT_DIM": mix("#bac3d1", conf["tint"], 0.12),
+        "TEXT_MUTED": mix("#8b96a6", conf["tint"], 0.10),
+        "OK": "#7cc7a8",
+        "WARN": "#d8b877",
+        "DANGER": "#d78d97",
+        "BORDER": mix(mix(base, white, 0.09), white, 0.06),
+    }
+    palette["ACCENT_BORDER"] = mix(main, white, 0.12)
+
+    # 有背景图时，把面积色的面板按底图的平均色调往回收一档：
+    # 面板不再是和照片无关的冷灰块，而是照片的「同色系磨砂」，边缘缝隙里的照片才不突兀。
+    tone = _photo_tone(base)
+    if tone:
+        # 只借底图的色相与一点饱和度，明度仍按主题系数走：
+        # 否则换成一张亮照片，面板会跟着变白，浅灰字直接读不出来。
+        for key in ("HEADER", "NAV", "NAV_ITEM", "NAV_ITEM_HOVER", "CARD", "CARD_ALT",
+                    "CARD_DEEP", "STATUS", "INPUT", "BUTTON", "BUTTON_HOVER"):
+            palette[key] = _photo_tint(palette[key], tone, 0.35)
+        palette["BORDER"] = palette["CARD"]
+    return palette
+
+
+def _photo_tint(color_hex, tone_hex, strength=0.55):
+    """把底图的色相/饱和度混进主题色，明度保持主题原值。
+
+    直接用 mix 混 RGB 会让面板明度跟着照片走：照片亮，面板就变浅，
+    C.TEXT 的浅灰压在浅底上会糊。这里只动 H/S，V 原样保留。
+    """
+    import colorsys
+
+    r, g, b = (v / 255 for v in rgb(color_hex)[:3])
+    tr, tg, tb = (v / 255 for v in rgb(tone_hex)[:3])
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    th, ts, _tv = colorsys.rgb_to_hsv(tr, tg, tb)
+    # 色相按最短弧混
+    delta = (th - h + 0.5) % 1.0 - 0.5
+    h = (h + delta * strength) % 1.0
+    s = min(0.16, min(1.0, s * (1 - strength) + ts * strength))
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    return "#%02x%02x%02x" % (int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5))
+
+
+def _photo_tone(base_hex):
+    """底图压暗后的平均色；没设背景图返回 None。按「路径 + 修改时间 + 压暗值」缓存。"""
+    path = background_image()
+    if not path:
+        return None
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return None
+    key = (path, stamp, background_dim(), base_hex)
+    if key in _PHOTO_TONE_CACHE:
+        return _PHOTO_TONE_CACHE[key]
+    try:
+        image = Image.open(path).convert("RGB")
+        image.thumbnail((32, 32))
+        veil = Image.new("RGB", image.size, rgb(base_hex)[:3])
+        image = Image.blend(image, veil, max(0, min(0.9, background_dim() / 100.0)))
+        pixel = image.resize((1, 1), Image.LANCZOS).getpixel((0, 0))
+        tone = "#%02x%02x%02x" % pixel
+    except Exception:  # noqa: BLE001
+        tone = None
+    _PHOTO_TONE_CACHE[key] = tone
+    return tone
+
+
+def apply_palette(theme_id=None, accent=None):
+    """把调色板写进 C；在创建任何控件之前调用。"""
+    if theme_id is None or accent is None:
+        conf = app_settings.load_config().get("app") or {}
+        theme_id = theme_id or conf.get("theme") or "deep"
+        accent = accent if accent is not None else (conf.get("accent") or "")
+    palette = build_palette(theme_id, accent or None)
+    for key, value in palette.items():
+        setattr(C, key, value)
+    C.THEME_ID = theme_id
+    return palette
 
 
 class C:
@@ -97,6 +232,11 @@ def enable_dpi_awareness():
             return False
 
 
+def refresh_styles(root):
+    """只重配 ttk 样式（换主题后重建界面时用，不动 DPI）。"""
+    _init_style(root)
+
+
 def init(root):
     """初始化 DPI 缩放与 ttk 主题。"""
     global SCALE
@@ -162,24 +302,48 @@ def _init_style(root):
     )
 
     style.configure(
+        "Danger.TButton",
+        background=C.BUTTON,
+        foreground=C.DANGER,
+        bordercolor=C.DANGER,
+        lightcolor=C.BUTTON,
+        darkcolor=C.BUTTON,
+        focuscolor=C.BUTTON,
+        relief="flat",
+        padding=(px(12), px(5)),
+    )
+    style.map(
+        "Danger.TButton",
+        background=[("pressed", C.CARD_DEEP), ("active", C.CARD_DEEP), ("disabled", C.CARD_DEEP)],
+        foreground=[("disabled", C.TEXT_MUTED), ("active", C.DANGER)],
+        bordercolor=[("disabled", C.BUTTON), ("active", C.DANGER)],
+    )
+
+    style.configure(
         "TLabelframe",
         background=C.CARD,
-        bordercolor=C.BORDER,
+        bordercolor=C.CARD,
         lightcolor=C.CARD,
         darkcolor=C.CARD,
-        relief="solid",
-        borderwidth=1,
+        relief="flat",
+        borderwidth=0,
     )
-    style.configure("TLabelframe.Label", background=C.CARD, foreground=C.ACCENT_LIGHT, font=font(9, True))
+    style.configure(
+        "TLabelframe.Label",
+        background=C.CARD,
+        foreground=C.TEXT,
+        font=font(9, True),
+        padding=(0, px(2), 0, px(4)),
+    )
 
     style.configure(
         "TEntry",
         fieldbackground=C.INPUT,
         foreground=C.TEXT,
         insertcolor=C.TEXT,
-        bordercolor=C.BORDER,
-        lightcolor=C.BORDER,
-        darkcolor=C.BORDER,
+        bordercolor=C.INPUT,
+        lightcolor=C.INPUT,
+        darkcolor=C.INPUT,
         padding=px(4),
     )
     style.map("TEntry", bordercolor=[("focus", C.ACCENT)], fieldbackground=[("disabled", C.CARD_DEEP)])
@@ -187,12 +351,12 @@ def _init_style(root):
     style.configure(
         "TCombobox",
         fieldbackground=C.INPUT,
-        background=C.BUTTON,
+        background=C.INPUT,
         foreground=C.TEXT,
         arrowcolor=C.TEXT_DIM,
-        bordercolor=C.BORDER,
-        lightcolor=C.BORDER,
-        darkcolor=C.BORDER,
+        bordercolor=C.INPUT,
+        lightcolor=C.INPUT,
+        darkcolor=C.INPUT,
         padding=px(3),
     )
     style.map(
@@ -228,13 +392,13 @@ def _init_style(root):
 
     style.configure(
         "Treeview",
-        background=C.CARD_DEEP,
-        fieldbackground=C.CARD_DEEP,
+        background=C.CARD,
+        fieldbackground=C.CARD,
         foreground=C.TEXT,
-        bordercolor=C.BORDER,
-        lightcolor=C.BORDER,
-        darkcolor=C.BORDER,
-        borderwidth=1,
+        bordercolor=C.CARD,
+        lightcolor=C.CARD,
+        darkcolor=C.CARD,
+        borderwidth=0,
         relief="flat",
         rowheight=px(26),
         font=font(9),
@@ -246,20 +410,21 @@ def _init_style(root):
     )
     style.configure(
         "Treeview.Heading",
-        background=C.HEADER,
+        background=C.CARD,
         foreground=C.TEXT_DIM,
         relief="flat",
+        borderwidth=0,
         padding=(px(6), px(5)),
         font=font(9, True),
     )
-    style.map("Treeview.Heading", background=[("active", C.CARD_ALT)], foreground=[("active", C.TEXT)])
+    style.map("Treeview.Heading", background=[("active", C.CARD)], foreground=[("active", C.TEXT)])
 
     style.configure(
         "TScrollbar",
         background=C.CARD_ALT,
-        troughcolor=C.BG,
-        bordercolor=C.BG,
-        arrowcolor=C.TEXT_DIM,
+        troughcolor=C.CARD,
+        bordercolor=C.CARD,
+        arrowcolor=C.TEXT_MUTED,
         relief="flat",
     )
     style.map("TScrollbar", background=[("active", C.ACCENT)])
@@ -267,12 +432,38 @@ def _init_style(root):
     style.configure(
         "TProgressbar",
         background=C.ACCENT,
-        troughcolor=C.CARD_DEEP,
-        bordercolor=C.CARD_DEEP,
+        troughcolor=C.INPUT,
+        bordercolor=C.INPUT,
         lightcolor=C.ACCENT,
         darkcolor=C.ACCENT,
         thickness=px(10),
     )
+
+    for orient in ("Vertical", "Horizontal"):
+        name = "%s.TScrollbar" % orient
+        style.configure(
+            name,
+            background=C.BUTTON,
+            troughcolor=C.CARD,
+            bordercolor=C.CARD,
+            lightcolor=C.BUTTON,
+            darkcolor=C.BUTTON,
+            arrowcolor=C.TEXT_MUTED,
+            relief="flat",
+            arrowsize=px(10),
+        )
+        style.map(name, background=[("active", C.BUTTON_HOVER)], arrowcolor=[("active", C.TEXT)])
+
+    style.configure(
+        "Horizontal.TScale",
+        background=C.CARD_ALT,
+        troughcolor=C.INPUT,
+        bordercolor=C.CARD_ALT,
+        lightcolor=C.BUTTON_HOVER,
+        darkcolor=C.BUTTON,
+        sliderlength=px(14),
+    )
+    style.map("Horizontal.TScale", background=[("active", C.CARD_ALT)])
 
 
 def style_listbox(listbox):
@@ -298,9 +489,7 @@ def style_text(text_widget):
         insertbackground=C.TEXT,
         selectbackground=C.ACCENT_DARK,
         selectforeground="#ffffff",
-        highlightthickness=1,
-        highlightbackground=C.BORDER,
-        highlightcolor=C.ACCENT,
+        highlightthickness=0,
         borderwidth=0,
         font=(FONT, 9),
         padx=px(8),
@@ -317,6 +506,7 @@ def rounded_image(
     border=None,
     border_width=1,
     highlight=True,
+    fill_alpha=255,
 ):
     """绘制圆角玻璃卡片图像。
 
@@ -341,8 +531,10 @@ def rounded_image(
         )
         image.putalpha(mask)
     else:
+        solid = rgb(fill or C.CARD)
         ImageDraw.Draw(image).rounded_rectangle(
-            [0, 0, width - 1, height - 1], radius=radius, fill=rgb(fill or C.CARD)
+            [0, 0, width - 1, height - 1], radius=radius,
+            fill=(solid[0], solid[1], solid[2], max(0, min(255, int(fill_alpha)))),
         )
 
     if highlight and height > 8:
@@ -366,34 +558,150 @@ def rounded_image(
     return image
 
 
-def ambient_background(size):
-    """窗口底色：纵向渐变 + 两处弥散光斑，作为玻璃卡片的背景层。"""
-    width, height = max(1, size[0]), max(1, size[1])
-    image = Image.new("RGBA", (width, height), rgb(C.BG))
-    draw = ImageDraw.Draw(image)
-    for y in range(height):
-        ratio = y / max(1, height - 1)
-        color = tuple(
-            int(rgb(C.BG_TOP)[i] + (rgb(C.BG_MID)[i] - rgb(C.BG_TOP)[i]) * ratio) for i in range(4)
-        )
-        draw.line([(0, y), (width, y)], fill=color)
+def veil(image, fill_hex, alpha):
+    """在底图上薄涂一层色：alpha 越大越接近实色，越小越透出照片。"""
+    if image is None:
+        return None
+    base = image.convert("RGBA")
+    color = rgb(fill_hex)[:3] + (max(0, min(255, int(alpha))),)
+    layer = Image.new("RGBA", base.size, color)
+    return Image.alpha_composite(base, layer)
 
-    for center_x, center_y, radius, color in (
-        (0.16, 0.04, 0.55, rgb(C.ACCENT, 58)),
-        (0.92, 0.92, 0.5, rgb("#22d3ee", 34)),
-    ):
-        blob = int(min(width, height) * radius)
-        layer = Image.new("RGBA", (blob, blob), (0, 0, 0, 0))
-        ImageDraw.Draw(layer).ellipse([0, 0, blob - 1, blob - 1], fill=color)
-        layer = layer.filter(ImageFilter.GaussianBlur(max(2, blob // 4)))
-        image.alpha_composite(
-            layer,
-            (
-                max(0, min(width - blob, int(width * center_x) - blob // 2)),
-                max(0, min(height - blob, int(height * center_y) - blob // 2)),
-            ),
-        )
+
+def avg_color(image):
+    """一块图（或其中一小片）的平均色，用来让同色控件贴着底图。"""
+    if image is None:
+        return None
+    pixel = image.convert("RGB").resize((1, 1), Image.LANCZOS).getpixel((0, 0))
+    return "#%02x%02x%02x" % pixel
+
+
+def _app_conf():
+    try:
+        return app_settings.load_config().get("app") or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def background_image():
+    """设置页里选的背景图；文件不存在就当没设。"""
+    path = (_app_conf().get("bgImage") or "").strip()
+    if path and os.path.isfile(path):
+        return path
+    return ""
+
+
+def background_dim():
+    try:
+        value = int(_app_conf().get("bgDim", 30))
+    except (TypeError, ValueError):
+        value = 30
+    return max(0, min(90, value))
+
+
+def surface_alpha():
+    """玻璃面板的薄涂厚度。
+
+    没有背景图时按 200，让页面渐变透一点；设了背景图就降到 132——
+    照片还看得见，但面板区域已经被压到足以托住浅色文字。
+    再往下压（比如 96）照片会更清楚，可亮处的文字就读不出来了。
+    """
+    return 118 if background_image() else 200
+
+
+def _cover(image, width, height):
+    ratio = max(width / image.width, height / image.height)
+    size = (max(width, int(image.width * ratio + 1)), max(height, int(image.height * ratio + 1)))
+    image = image.resize(size, Image.LANCZOS)
+    left = (image.width - width) // 2
+    top = (image.height - height) // 2
+    return image.crop((left, top, left + width, top + height))
+
+
+_bg_cache = {"path": None, "frame": None}
+_PHOTO_TONE_CACHE = {}
+
+
+def _background_photo(size, frame):
+    path = background_image()
+    if not path:
+        return None
+    if _bg_cache["path"] != path:
+        _bg_cache["path"] = path
+        _bg_cache["frame"] = Image.open(path)
+        _bg_cache["frame"].seek(0)
+    image = _bg_cache["frame"]
+    frames = getattr(image, "n_frames", 1)
+    if frames > 1 and frame:
+        image.seek(frame % frames)
+    image = image.convert("RGBA")
+    width, height = max(1, size[0]), max(1, size[1])
+    image = _cover(image, width, height)
+    veil = Image.new("RGBA", (width, height), rgb(C.BG, int(255 * background_dim() / 100)))
+    image.alpha_composite(veil)
     return image
+
+
+def background_frames():
+    if not background_image():
+        return 1
+    try:
+        return max(1, int(getattr(_bg_cache["frame"], "n_frames", 1)))
+    except Exception:  # noqa: BLE001
+        return 1
+
+
+def background_frame_ms():
+    try:
+        return max(140, min(400, int(_bg_cache["frame"].info.get("duration", 0) or 180)))
+    except Exception:  # noqa: BLE001
+        return 180
+
+
+def ambient_background(size, frame=0):
+    """窗口底色：有自定义背景图就用图（压暗后交给卡片裁剪），否则渐变 + 柔和光斑。"""
+    width, height = max(1, size[0]), max(1, size[1])
+    photo = _background_photo(size, frame)
+    if photo is not None:
+        base = photo
+    else:
+        base = Image.new("RGBA", (width, height), rgb(C.BG))
+        draw = ImageDraw.Draw(base)
+        for y in range(height):
+            ratio = y / max(1, height - 1)
+            color = tuple(
+                int(rgb(C.BG_TOP)[i] + (rgb(C.BG_MID)[i] - rgb(C.BG_TOP)[i]) * ratio)
+                for i in range(4)
+            )
+            draw.line([(0, y), (width, y)], fill=color)
+
+        for center_x, center_y, radius, color in (
+            (0.14, 0.02, 0.62, rgb(C.ACCENT, 30)),
+            (0.9, 0.96, 0.5, rgb(C.ACCENT_LIGHT, 14)),
+        ):
+            blob = int(min(width, height) * radius)
+            layer = Image.new("RGBA", (blob, blob), (0, 0, 0, 0))
+            ImageDraw.Draw(layer).ellipse([0, 0, blob - 1, blob - 1], fill=color)
+            layer = layer.filter(ImageFilter.GaussianBlur(max(2, blob // 4)))
+            base.alpha_composite(
+                layer,
+                (
+                    max(0, min(width - blob, int(width * center_x) - blob // 2)),
+                    max(0, min(height - blob, int(height * center_y) - blob // 2)),
+                ),
+            )
+
+    # 顶部一层极淡的底色调，让标题带与内容区之间有层次，又不出现明显分界线
+    veil_height = max(1, int(height * 0.3))
+    veil = Image.new("RGBA", (width, veil_height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(veil)
+    top = rgb(C.BG_TOP, 22)
+    for y in range(veil_height):
+        alpha = int(top[3] * (1 - y / veil_height))
+        draw.line([(0, y), (width, y)], fill=(top[0], top[1], top[2], alpha))
+    base.alpha_composite(veil, (0, 0))
+    return base
+
 
 
 def tint(image, color_hex):
@@ -522,3 +830,7 @@ def enable_transparent_corners(root, enabled=True):
         return True
     except tk.TclError:
         return False
+
+
+# 模块导入即按 config.json 里的 app 段定调色板（控件都在此之后创建）
+apply_palette()

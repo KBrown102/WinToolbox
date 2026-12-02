@@ -40,6 +40,15 @@ if errorlevel 1 (
         exit /b 1
     )
 )
+%PY% -c "import webview" >nul 2>nul
+if errorlevel 1 (
+    %PY% -m pip install pywebview
+    if errorlevel 1 (
+        echo [错误] pywebview 安装失败，界面外壳需要它
+        pause
+        exit /b 1
+    )
+)
 %PY% -m PyInstaller --version >nul 2>nul
 if errorlevel 1 (
     %PY% -m pip install pyinstaller

@@ -1,0 +1,361 @@
+/* 设置页：外观 / 更新 / 常规 */
+(function () {
+  const { $, esc, toast, rpc, confirm } = window.WT;
+
+  const THEMES = {
+    deep: { label: '深海', base: '#0d1420', accent: '#6f93cd' },
+    graphite: { label: '石墨', base: '#111316', accent: '#8a95a6' },
+    pine: { label: '松林', base: '#0e1413', accent: '#68a089' },
+    clay: { label: '陶土', base: '#141110', accent: '#bd875e' },
+  };
+  const ORDER = ['deep', 'graphite', 'pine', 'clay'];
+
+  let conf = null;
+  let polling = null;
+  let downloaded = '';
+  let lastVersion = '';
+
+  function paintTheme(themeId, accent) {
+    const spec = THEMES[themeId] || THEMES.pine;
+    const root = document.documentElement;
+    root.style.setProperty('--accent', accent || spec.accent);
+    root.style.setProperty('--base', spec.base);
+    root.style.setProperty('--accent-deep', accent || spec.accent);
+  }
+
+  function renderThemes(themeId) {
+    const box = $('#set-themes');
+    box.innerHTML = ORDER.map(id => {
+      const spec = THEMES[id];
+      const on = id === themeId;
+      return `<button class="btn" data-theme="${id}"
+        style="display:flex;align-items:center;gap:9px;padding:0 12px;height:38px;
+               ${on ? 'background:rgba(255,255,255,.16)' : ''}">
+        <span style="width:26px;height:16px;border-radius:4px;background:${spec.base};
+                     box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);position:relative">
+          <i style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:2px;
+                    background:${spec.accent};transform:translate(-50%,-50%)"></i>
+        </span>
+        <span style="font-size:12.5px;${on ? 'font-weight:600' : 'color:#b3bdc2'}">${spec.label}</span>
+      </button>`;
+    }).join('');
+    box.querySelectorAll('[data-theme]').forEach(node => {
+      node.addEventListener('click', () => pickTheme(node.dataset.theme));
+    });
+  }
+
+  async function pickTheme(themeId) {
+    try {
+      const result = await rpc('settings_set', 'theme', themeId);
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      conf.theme = themeId;
+      paintTheme(themeId, conf.accent);
+      renderThemes(themeId);
+      toast('主题已切换为「' + THEMES[themeId].label + '」');
+    } catch (err) { toast(String(err.message || err), true); }
+  }
+
+  function paintData(data) {
+    conf = data;
+    paintTheme(data.theme, data.accent);
+    renderThemes(data.theme);
+
+    $('#set-accent').value = data.accent || THEMES[data.theme].accent;
+    $('#set-bg-path').textContent = data.bgImage || '未设置（用深色底）';
+    $('#set-dim').value = data.bgDim;
+    $('#set-dim-val').textContent = data.bgDim + '%';
+    document.documentElement.style.setProperty('--dim', (data.bgDim / 100).toFixed(2));
+
+    $('#set-version').textContent = `v${data.version} · ${data.portable ? '便携版' : '安装版'}`;
+    $('#set-cur-version').textContent = `${data.version} · ${data.portable ? '便携版' : '安装版'} · 更新源 ${data.updateRepo || '（空）'}`;
+    $('#set-last').textContent = '上次检查：' + data.updateLast;
+    $('#set-auto').textContent = data.updateAuto ? '已开启' : '已关闭';
+    $('#set-auto').classList.toggle('primary', data.updateAuto);
+    $('#set-auto').classList.toggle('ghost', !data.updateAuto);
+    $('#set-interval').value = data.updateInterval;
+
+    $('#set-autostart').textContent = data.autostart ? '已开启' : '已关闭';
+    $('#set-autostart').classList.toggle('primary', data.autostart);
+    $('#set-autostart').classList.toggle('ghost', !data.autostart);
+
+    $('#set-cache').textContent = data.cacheDir;
+    $('#set-config-dir').textContent = data.configDir;
+
+    renderCloseGroup(data.closeAction);
+  }
+
+  function renderCloseGroup(current) {
+    const items = [
+      ['tray', '收进托盘继续后台运行', '组件、加速都还在工作'],
+      ['quit', '直接退出程序', '组件一起停'],
+      ['ask', '每次问我', '弹窗选择'],
+    ];
+    $('#set-close-group').innerHTML = items.map(([value, label, hint]) => `
+      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer">
+        <input type="radio" name="closeAction" value="${value}" ${value === current ? 'checked' : ''}>
+        <span>${label}</span>
+        <span class="note">${hint}</span>
+      </label>`).join('');
+    $('#set-close-group').querySelectorAll('input').forEach(node => {
+      node.addEventListener('change', async () => {
+        const result = await rpc('settings_set', 'closeAction', node.value);
+        if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+        conf.closeAction = node.value;
+        toast('关闭行为已保存（当前外壳还没接托盘，暂时只记配置）');
+      });
+    });
+  }
+
+  async function load() {
+    try {
+      const data = await rpc('settings_get');
+      paintData(data);
+    } catch (err) {
+      toast('读取设置失败：' + (err.message || err), true);
+    }
+  }
+
+  function refreshPhoto(has) {
+    const photo = $('#photo');
+    if (has) photo.style.backgroundImage = 'url("_bg.jpg?v=' + Date.now() + '")';
+    else photo.style.backgroundImage = '';
+  }
+
+  async function pickBackground() {
+    try {
+      const result = await rpc('bg_pick');
+      if (!result.ok) { toast(result.reason || '选择失败', true); return; }
+      if (!result.path) return;
+      $('#set-bg-path').textContent = result.path;
+      conf.bgImage = result.path;
+      refreshPhoto(true);
+      toast('背景图已换');
+    } catch (err) { toast(String(err.message || err), true); }
+  }
+
+  async function clearBackground() {
+    try {
+      const result = await rpc('bg_clear');
+      if (!result.ok) { toast('清除失败', true); return; }
+      $('#set-bg-path').textContent = '未设置（用深色底）';
+      conf.bgImage = '';
+      refreshPhoto(false);
+      toast('背景图已清除');
+    } catch (err) { toast(String(err.message || err), true); }
+  }
+
+  function bindAppearance() {
+    $('#set-accent').addEventListener('change', async event => {
+      const value = event.target.value;
+      const result = await rpc('settings_set', 'accent', value);
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      conf.accent = value;
+      paintTheme(conf.theme, value);
+      toast('主色已改为 ' + value);
+    });
+    $('#set-accent-reset').addEventListener('click', async () => {
+      const result = await rpc('settings_set', 'accent', '');
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      conf.accent = '';
+      paintTheme(conf.theme, '');
+      $('#set-accent').value = THEMES[conf.theme].accent;
+      toast('主色已恢复跟随主题');
+    });
+
+    const dim = $('#set-dim');
+    dim.addEventListener('input', () => {
+      $('#set-dim-val').textContent = dim.value + '%';
+      document.documentElement.style.setProperty('--dim', (Number(dim.value) / 100).toFixed(2));
+    });
+    dim.addEventListener('change', async () => {
+      const result = await rpc('settings_set', 'bgDim', Number(dim.value));
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      conf.bgDim = Number(dim.value);
+    });
+
+    $('#set-bg-pick').addEventListener('click', pickBackground);
+    $('#set-bg-clear').addEventListener('click', clearBackground);
+  }
+
+  function bindUpdate() {
+    $('#set-release').addEventListener('click', () => {
+      if (!conf.updateRepo) { toast('内置更新源是空的，没有发布页', true); return; }
+      rpc('open_url', 'https://github.com/' + conf.updateRepo + '/releases');
+    });
+
+    $('#set-auto').addEventListener('click', async () => {
+      const next = !conf.updateAuto;
+      let saved;
+      try {
+        saved = await rpc('settings_set', 'updateAuto', next);
+      } catch (err) {
+        saved = { ok: false, reason: String(err.message || err) };
+      }
+      if (!saved.ok) { toast(saved.reason || '保存失败', true); return; }
+      conf.updateAuto = next;
+      $('#set-auto').textContent = next ? '已开启' : '已关闭';
+      $('#set-auto').classList.toggle('primary', next);
+      $('#set-auto').classList.toggle('ghost', !next);
+      toast('自动检查已' + (next ? '开启' : '关闭'));
+    });
+
+    $('#set-interval-save').addEventListener('click', async () => {
+      const hours = Number($('#set-interval').value);
+      let saved;
+      try {
+        saved = await rpc('settings_set', 'updateInterval', hours);
+      } catch (err) {
+        saved = { ok: false, reason: String(err.message || err) };
+      }
+      if (!saved.ok) { toast(saved.reason || '间隔要是 1-720 的整数', true); return; }
+      conf.updateInterval = hours;
+      toast(`检查间隔已设为 ${hours} 小时`);
+    });
+
+    $('#set-check').addEventListener('click', checkNow);
+    $('#set-skip').addEventListener('click', skipVersion);
+    $('#set-download').addEventListener('click', downloadAndInstall);
+  }
+
+  async function checkNow() {
+    const button = $('#set-check');
+    button.disabled = true;
+    $('#set-headline').textContent = '正在查 GitHub …';
+    $('#set-detail').textContent = '';
+    $('#set-dl-status').textContent = '';
+    $('#set-download').disabled = true;
+    $('#set-skip').disabled = true;
+    try {
+      const state = await rpc('update_check');
+      lastVersion = state.version || '';
+      $('#set-headline').textContent = state.headline;
+      $('#set-detail').textContent = state.detail || '';
+      $('#set-notes').textContent = state.notes || '';
+      $('#set-last').textContent = '上次检查：' + state.last;
+      $('#set-download').disabled = !state.downloadable;
+      $('#set-skip').disabled = !state.skippable;
+      if (state.downloadable) $('#set-dl-status').textContent = '点「下载并安装」会自动下载、校验，再调起安装程序。';
+    } catch (err) {
+      $('#set-headline').textContent = '检查失败';
+      $('#set-detail').textContent = String(err.message || err);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function skipVersion() {
+    if (!lastVersion) { toast('先检查一次再跳过', true); return; }
+    try {
+      await rpc('update_skip', lastVersion);
+      $('#set-skip').disabled = true;
+      $('#set-download').disabled = true;
+      $('#set-dl-status').textContent = `已跳过 ${lastVersion}，自动检查不再提示。`;
+      toast('已跳过 ' + lastVersion);
+    } catch (err) { toast(String(err.message || err), true); }
+  }
+
+  async function downloadAndInstall() {
+    try {
+      const started = await rpc('update_download');
+      if (!started.ok) { toast(started.reason || '下载没起来', true); return; }
+      $('#set-download').disabled = true;
+      $('#set-skip').disabled = true;
+      if (polling) clearInterval(polling);
+      polling = setInterval(tickDownload, 400);
+    } catch (err) { toast(String(err.message || err), true); }
+  }
+
+  async function tickDownload() {
+    try {
+      const p = await rpc('update_progress');
+      const percent = Math.max(0, Math.min(100, p.percent || 0));
+      $('#set-dl-bar').style.width = percent + '%';
+      $('#set-dl-status').textContent = p.busy
+        ? `正在下载 ${percent}%（${(p.done / 1048576).toFixed(1)} / ${(p.total / 1048576).toFixed(1)} MB）· ${p.rate.toFixed(0)} KB/s`
+        : (p.path ? '已下载并校验：' + p.path.split('\\').pop() : '下载失败：' + (p.error || '未知'));
+      if (!p.busy) {
+        clearInterval(polling);
+        polling = null;
+        if (p.path) {
+          downloaded = p.path;
+          const ok = await confirm({
+            title: '安装',
+            body: '安装包已下载好，点「是」启动安装程序，本程序会先退出。',
+            ok: '启动安装',
+          });
+          if (ok) {
+            const result = await rpc('update_install');
+            if (!result.ok) { toast(result.reason || '启动安装包失败', true); $('#set-download').disabled = false; }
+          } else {
+            $('#set-download').disabled = false;
+          }
+        } else {
+          $('#set-download').disabled = false;
+        }
+      }
+    } catch (err) {
+      clearInterval(polling);
+      polling = null;
+      toast(String(err.message || err), true);
+    }
+  }
+
+  function bindGeneral() {
+    $('#set-autostart').addEventListener('click', async () => {
+      const next = !conf.autostart;
+      try {
+        const result = await rpc('autostart_set', next);
+        if (!result.ok) { toast(result.reason || '设置失败', true); return; }
+        conf.autostart = result.enabled;
+        $('#set-autostart').textContent = result.enabled ? '已开启' : '已关闭';
+        $('#set-autostart').classList.toggle('primary', result.enabled);
+        $('#set-autostart').classList.toggle('ghost', !result.enabled);
+        toast('开机自启已' + (result.enabled ? '开启' : '关闭'));
+      } catch (err) { toast(String(err.message || err), true); }
+    });
+
+    $('#set-cache-pick').addEventListener('click', async () => {
+      try {
+        const result = await rpc('pick_dir');
+        if (!result.ok) { toast(result.reason || '选择失败', true); return; }
+        if (!result.path) return;
+        $('#set-cache').textContent = result.path;
+        toast('缓存目录已改为：' + result.path);
+      } catch (err) { toast(String(err.message || err), true); }
+    });
+
+    $('#set-cache-reset').addEventListener('click', async () => {
+      const result = await rpc('settings_set', 'cacheDir', '');
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      const data = await rpc('settings_get').catch(() => null);
+      if (data) $('#set-cache').textContent = data.cacheDir;
+      toast('缓存目录已恢复默认');
+    });
+
+    $('#set-cache-open').addEventListener('click', () => {
+      rpc('cache_dir_open').catch(err => toast(String(err.message || err), true));
+    });
+
+    $('#set-restart').addEventListener('click', async () => {
+      const ok = await confirm({
+        title: '重启程序',
+        body: '会启动一个新窗口然后关掉当前这个。组件会短暂中断。',
+        ok: '重启',
+      });
+      if (!ok) return;
+      rpc('restart_app').catch(() => {});
+    });
+  }
+
+  function mount() {
+    bindAppearance();
+    bindUpdate();
+    bindGeneral();
+  }
+
+  mount();
+  window.PAGES.settings = {
+    onShow() { load(); },
+    refresh() { return load(); },
+  };
+})();

@@ -25,13 +25,17 @@ except Exception:  # noqa: BLE001
 class TrayIcon:
     """系统托盘图标。"""
 
-    def __init__(self, root, tooltip, actions, checkers=None, extra_menus=None):
+    def __init__(self, root=None, tooltip="WinToolbox", actions=None,
+                 checkers=None, extra_menus=None, dispatcher=None):
         self.root = root
         self.tooltip = tooltip
-        self.actions = actions
+        self.actions = actions or {}
         self.checkers = checkers or {}
         # extra_menus: [(label, action_name), ...] —— 追加到“退出程序”之前的菜单项
         self.extra_menus = list(extra_menus or [])
+        # dispatcher: 回调怎么切回界面线程。Tk 版不传（走 root.after），
+        # WebView2 外壳传一个直调（托盘动作里只碰 Win32 与后台模块）。
+        self.dispatcher = dispatcher
         self.available = HAS_PYSTRAY
         self.icon = None
         self._default_image = self._load_image()
@@ -85,14 +89,17 @@ class TrayIcon:
             return False
 
     def _dispatch(self, name):
-        """把托盘线程回调调度回 Tk 主线程。"""
+        """把托盘线程回调送回界面线程执行。"""
 
         def handler(_icon=None, _item=None):
             callback = self.actions.get(name)
             if callback is None:
                 return
             try:
-                self.root.after(0, callback)
+                if self.dispatcher is not None:
+                    self.dispatcher(callback)
+                elif self.root is not None:
+                    self.root.after(0, callback)
             except Exception:  # noqa: BLE001
                 pass
 

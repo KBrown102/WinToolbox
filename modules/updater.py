@@ -6,10 +6,10 @@
 流程：
     1. `check(repo)`              读 releases/latest，挑出安装包资产
     2. `is_newer(latest, current)` 四段版本号逐段比大小
-    3. `download(asset, dest)`     流式下载到 %TEMP%\\WinToolbox-update，校验体积与 sha256
+    3. `download(asset, dest)`     流式下载到缓存目录（默认 %LOCALAPPDATA%\\WildCodeToolbox\\cache\\updates），校验体积与 sha256
     4. `install(path)`             调起 Inno Setup 的安装包（/SILENT /NORESTART），装完由安装包重启程序
 
-配置存在 %APPDATA%\\WinToolbox\\config.json 的 update 段：
+配置存在 %APPDATA%\\WildCodeToolbox\\config.json 的 update 段：
     repo             覆盖内置更新源（正常不用填，空着就用 appinfo.DEFAULT_UPDATE_REPO）
     auto             启动后自动检查 + 运行期定时检查
     interval_hours   自动检查间隔
@@ -23,7 +23,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -32,7 +31,6 @@ from modules import appinfo, settings
 
 API_URL = "https://api.github.com/repos/%s/releases/latest"
 RELEASE_PAGE = appinfo.UPDATE_URL
-DOWNLOAD_DIR_NAME = "WinToolbox-update"
 USER_AGENT = "%s-Updater/%s" % (appinfo.APP_ID, appinfo.version_text())
 CHUNK = 64 * 1024
 
@@ -225,7 +223,8 @@ def pick_installer(assets):
 
 
 def download_dir():
-    path = os.path.join(tempfile.gettempdir(), DOWNLOAD_DIR_NAME)
+    """安装包下载目录，落在用户在设置里指定的缓存目录下。"""
+    path = os.path.join(settings.cache_dir(), "updates")
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:

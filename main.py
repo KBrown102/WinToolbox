@@ -2,20 +2,21 @@
 """Windows 系统优化工具箱 —— 程序入口。
 
 运行方式:
-    python main.py                 完整工具箱（多页 + 组件中心）
+    python main.py                 主界面（WebView2 外壳，七个页面）
     python main.py --app shelf     只运行一个组件（独立窗口）
+    python main.py --shred 路径     资源管理器右键进来的文件粉碎
 """
 
 import ctypes
 import os
 import sys
-import tkinter as tk
 import traceback
-from tkinter import messagebox
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+
+WINDOW_TITLE = "系统优化工具"
 
 # windowed 冻结模式下 sys.stdout / sys.stderr 为 None，
 # 先做流守卫并把异常写入 exe 同目录日志，方便无控制台排查。
@@ -94,43 +95,42 @@ def _enable_dpi_awareness():
             pass
 
 
+def _message(title, text, flags=0x10):
+    """系统消息框：外壳没有 Tk，报错时只能走这个。"""
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, flags)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _activate_existing():
+    """把已经在跑的窗口提到前面；找不到窗口返回 False。"""
+    u32 = ctypes.windll.user32
+    hwnd = u32.FindWindowW(None, WINDOW_TITLE)
+    if not hwnd:
+        return False
+    try:
+        if u32.IsIconic(hwnd):
+            u32.ShowWindow(hwnd, 9)      # SW_RESTORE，最小化后恢复
+        else:
+            u32.ShowWindow(hwnd, 5)      # SW_SHOW，最大化时不要去动尺寸
+        u32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _notify_already_running(foreign: bool):
     """已有实例在运行时给出可见反馈，避免“双击没反应”。
 
-    同权限实例会被命名事件直接唤起（不弹这个窗口）；只有跨权限
-    （普通 vs 管理员）无法唤起时才需要提示，并 4 秒后自动关闭。
+    同权限实例会被命名事件唤起；只有跨权限（普通 vs 管理员）无法唤起时
+    才需要这一句提示。
     """
     lines = ["WinToolbox 已在运行。"]
     if foreign:
         lines.append("已有一个以不同权限（可能是管理员）运行的实例。")
-    lines.append("请从右下角托盘图标打开它（右键菜单：显示主窗口）。")
-    try:
-        root = tk.Tk()
-        root.title("WinToolbox")
-        root.resizable(False, False)
-        try:
-            root.attributes("-topmost", True)
-        except tk.TclError:
-            pass
-        frame = tk.Frame(root, padx=26, pady=18)
-        frame.pack()
-        tk.Label(frame, text="\n".join(lines), justify="left", anchor="w").pack()
-        root.update_idletasks()
-        width = max(root.winfo_reqwidth(), 320)
-        height = root.winfo_reqheight()
-        root.geometry(
-            "%dx%d+%d+%d"
-            % (
-                width,
-                height,
-                max(0, (root.winfo_screenwidth() - width) // 2),
-                max(0, (root.winfo_screenheight() - height) // 3),
-            )
-        )
-        root.after(4000, root.destroy)
-        root.mainloop()
-    except Exception:  # noqa: BLE001
-        pass
+    lines.append("请从任务栏或窗口里找到它。")
+    _message("WinToolbox", "\n".join(lines), 0x40)
 
 
 def _parse_app_arg(argv):
@@ -173,10 +173,7 @@ def _run():
     if app_id is not None:
         # 单组件模式：一个进程只跑一个组件，自己一套单实例锁
         if not app_id.strip():
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showwarning("缺少组件 id", "用法：WinToolbox.exe --app <组件 id>")
-            root.destroy()
+            _message("缺少组件 id", "用法：WinToolbox.exe --app <组件 id>", 0x30)
             return 2
         from gui.single_app import run as run_single
         return run_single(app_id.strip())
@@ -188,40 +185,30 @@ def _run():
 
     instance = SingleInstance()
     if not instance.acquire(timeout=8.0):
-        if not instance.notify_existing():
+        if not instance.notify_existing() and not _activate_existing():
             _notify_already_running(instance.foreign)
         return 0
 
     try:
-        from gui.main_window import MainWindow
+        from modules import autostart
+        autostart.sync()
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        from webui import app as shell
     except Exception as exc:  # noqa: BLE001
         instance.release()
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror(
+        _message(
             "启动失败",
             "加载界面模块失败：\n%s\n\n请确认已安装依赖：pip install -r requirements.txt" % exc,
         )
-        root.destroy()
         return 1
 
     try:
-        from tkinterdnd2 import TkinterDnD
-        root = TkinterDnD.Tk()
-    except Exception:  # noqa: BLE001
-        # tkinterdnd2 不可用时退回普通 Tk（文件拖拽功能不可用，其余功能正常）
-        root = tk.Tk()
-    window = MainWindow(root, instance)
-    # 监听后续启动请求：把缩进托盘/最小化的主窗口重新显示出来
-    instance.listen(root, window.show_window)
-    root.mainloop()
-    # 兜底：mainloop 被非 quit_app 路径结束（如外部 WM_QUIT）时，
-    # 仍要移除通知区图标，否则会留下“死托盘”。
-    try:
-        window.close_tray()
-    except Exception:  # noqa: BLE001
-        pass
-    instance.release()
+        shell.main()
+    finally:
+        instance.release()
     return 0
 
 
@@ -232,13 +219,7 @@ def main():
     except Exception:  # noqa: BLE001
         detail = traceback.format_exc()
         _write_crash(detail)
-        try:
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showerror("程序异常", detail[-1500:])
-            root.destroy()
-        except Exception:  # noqa: BLE001
-            pass
+        _message("程序异常", detail[-1500:])
         return 1
 
 

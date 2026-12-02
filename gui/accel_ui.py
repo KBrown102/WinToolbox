@@ -113,7 +113,7 @@ def _ca_row(page):
     ttk.Button(ca_row, text="安装根证书",
                command=lambda: install_ca(page)).pack(side="right")
     ttk.Button(ca_row, text="卸载",
-               command=lambda: uninstall_ca(page)).pack(side="right", padx=(0, 6))
+               command=lambda: uninstall_ca(page), style="Danger.TButton").pack(side="right", padx=(0, 6))
     refresh_ca_label(page)
 
 
