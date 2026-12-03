@@ -1075,6 +1075,88 @@ signtool sign /sha1 38B00A3FA9F505D2F4A3D74E10A97F5F7D460F02 /fd SHA256 ^
 要让它在本机显示"有效"，可以把 `dist\WildCode-Dev-CodeSigning.cer` 装进
 `Cert:\CurrentUser\Root`；别的机器还是"未知发布者"，除非换 OV/EV 证书。
 
+## 8.14 HTML 背景页、展示方式、扫描进度（v3.3）
+
+### 背景可以直接放一个 HTML 页面
+
+`bg_pick` 的过滤条件放宽到 `html/htm`，后端按扩展名分两路：图片照旧转 `_bg.jpg` / `_bg.gif`，
+页面走 `_stage_bg_page()`——读源文件（`utf-8-sig`，能吃掉记事本存的 BOM），若文中没有 `<base`
+就在 `<head>` 后插一条 `<base href="/_bgasset/">`，写到 `RUNTIME_DIR\_bg.html`。
+
+页面里的 css、js、图片是相对路径，靠这条 base 落到新的 `/_bgasset/<相对路径>` 路由：
+`_bg_page_dir()` 从配置的源文件路径取所在目录，`urllib.parse.unquote` 解路径 → `realpath` →
+必须以源目录为前缀，否则 404。实测 `/_bgasset/../config.json` 与 `/_bgasset/../../config.json`
+都被挡在 404，`/_bgasset/bg.css` 正常 200。响应带 `Access-Control-Allow-Origin: *`，因为 iframe
+用了 `sandbox="allow-scripts"`，是 opaque origin，不加这个头跨源拿不到资源。
+
+前端是 `<iframe id="photo-html" sandbox="allow-scripts">` + `pointer-events: none`：
+
+- 页面里的脚本能跑。实测让页面每 500ms `fetch` 一次计数接口，12 秒收到 20 次；同一份页面
+  隔 0.7 秒连抓 6 帧，相邻帧差最大 30880363 像素——动画确实上屏了，不是只渲染首帧。
+- 拿不到同源权限，读不到配置、碰不到外壳的 localStorage，也不会因为带了脚本就能改工具本身。
+- `pointer-events: none` 让它完全不吃鼠标，卡片、按钮照常点。想做可交互的背景页得另开一个开关，
+  现在没开：背景挡在最前面会把整窗交互吃掉。
+
+`_bg.html` 与图片背景共用 `bg_url()` 的 `?v=<mtime>`，换页面不会读到旧文档。
+
+### 展示方式：铺满 / 完整 / 平铺 / 居中
+
+配置项 `app.bgFit`，取值 `cover` / `contain` / `tile` / `center`，`settings_set` 只认这四个。
+前端 `#photo` 挂 `fit-cover` 之类的 class，四档对应：
+
+| 档位 | background-size | repeat | 位置 |
+| --- | --- | --- | --- |
+| cover 铺满 | cover | no-repeat | center |
+| contain 完整 | contain | no-repeat | center |
+| tile 平铺 | auto | repeat | left top |
+| center 居中 | auto | no-repeat | center |
+
+同一张 200×200 的图在 1164×721 窗口里实测：cover 各采样点都是图案色，contain 左右两侧
+`(16,15,14)` 是底色（图案缩到 721×721 居中），tile 整屏重复、右下角能采到白十字线，
+center 只在正中一块，正好被组件卡片盖住。
+
+选 HTML 页时这四档置灰，下面补一句"HTML 背景按页面自己铺满，这几档只对图片生效"——页面
+有自己的布局，硬套 contain 会把它缩成中间一小块。
+
+踩过一个坑：`applyBackground` 里先设 `backgroundImage` 再执行 `photo.style.background = ''`，
+后者是 shorthand，会把刚设的图片清掉，表现是四档全黑。顺序改成先清 shorthand 再设 image。
+
+### 垃圾清理：扫描进后台，带进度、分组和颜色
+
+原来 `disk_scan` 是同步 RPC：11 个目录串行 `os.walk` + 每个文件一次 `os.path.getsize`，
+前端 `await` 到底，整页只有一句"正在扫描"，按钮全部失灵。
+
+改两层：
+
+1. `modules\disk_cleaner.py` 新增 `ScanJob`：`ThreadPoolExecutor(max_workers=3)` 并发扫各目录，
+   每个目标的 `status/files/size/error` 单独记，前端 300ms 轮询 `disk_scan_state`。
+   `disk_scan_start` 起任务立即返回，同一时刻只留一个任务。
+2. `scan_target` 换成 `os.scandir` + `DirEntry.stat(follow_symlinks=False)`：目录项的类型和大小
+   在枚举时就带出来了，每个文件省一次系统调用。
+
+本机实测（10 个目标、2297 个文件、211 MB）：
+
+| 做法 | 耗时 |
+| --- | --- |
+| 旧：串行 os.walk + getsize | 6.6s |
+| 新：串行 scandir | 4.4s |
+| 新：三线程 scandir | 4.0s |
+
+本机垃圾少，大头是用户临时目录 1979 个文件；缓存上万个文件的机器并发收益更明显。
+
+界面按电脑管家的路子给：
+
+- 顶部一条进度条 + 一行读数（`正在扫描 9/10 项 · 已累加 2297 个文件 · 211 MB · 2.8s`），
+  扫完变绿，写"用时 3.4s"。
+- 表格按类别分组：临时文件 / 系统更新缓存 / 日志与转储 / 浏览器缓存 / 缩略图缓存。
+  组头写这类几项、已扫几项；扫完写"可清理 205 MB"（橙色）或"没有可清理的"（绿色）。
+- 每行状态：排队中（灰点）、正在扫描（转圈）、有可清理项（橙点）、已干净（绿点）、读不了（红点）。
+  只有"有可清理项"的行能勾。
+- 扫完自动勾选有内容的项，日志里写一句"检查一遍再点清理"，避免误删。
+
+`disk_targets` 多回一个 `category` 字段，归类在 `disk_cleaner.CATEGORY_ORDER` 里定，加新目标时
+顺手填类别即可。
+
 ## 9. 常见问题
 
 

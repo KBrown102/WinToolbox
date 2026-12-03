@@ -11,7 +11,9 @@ import ctypes
 import functools
 import http.server
 import json
+import mimetypes
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -19,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from ctypes import wintypes
 
 WEBUI_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -61,9 +64,11 @@ def _runtime_dir():
 
 RUNTIME_DIR = _runtime_dir()
 BG_STAMP = os.path.join(RUNTIME_DIR, "_bg.stamp")
-BG_EXTS = ("gif", "jpg")
-BG_STALE_EXTS = ("gif", "jpg", "webp", "png")   # 清理时全扫，防早先版本留下的 _bg.webp / _bg.png
-BG_MIME = {"gif": "image/gif", "jpg": "image/jpeg"}
+BG_EXTS = ("gif", "jpg", "html")                 # 落成的前端背景文件
+BG_STALE_EXTS = ("gif", "jpg", "webp", "png", "html")   # 清理时全扫，防早先版本留下的旧文件
+BG_MIME = {"gif": "image/gif", "jpg": "image/jpeg", "html": "text/html; charset=utf-8"}
+BG_PAGE_EXTS = ("html", "htm")                   # 当页面用，铺在 iframe 里
+BG_FIT = ("cover", "contain", "tile", "center")  # 铺满 / 完整 / 平铺 / 居中
 BG_MAX_FRAMES = 90                              # 动图转 GIF 时最多保留的帧数
 
 MODE_LABELS = {"direct": "直连 IP", "relay": "分片转发", "ca": "证书模式"}
@@ -93,6 +98,28 @@ def _clear_bg_files():
                 os.remove(path)
         except OSError:
             pass
+
+
+def _bg_page_dir():
+    """HTML 背景的源目录。页面里的相对资源（css/js/图）从 /_bgasset/ 取。"""
+    source = (settings.load_config().get("app") or {}).get("bgImage") or ""
+    ext = os.path.splitext(source)[1].lower().lstrip(".")
+    folder = os.path.dirname(os.path.abspath(source)) if source else ""
+    if ext not in BG_PAGE_EXTS or not os.path.isdir(folder):
+        return ""
+    return folder
+
+
+def _stage_bg_page(source):
+    """拷一份 HTML 到运行期目录，并在 head 里插 <base>，相对路径才会落到 /_bgasset/。"""
+    with open(source, "r", encoding="utf-8-sig", errors="replace") as handle:
+        html = handle.read()
+    if "<base" not in html.lower():
+        tag = '<base href="/_bgasset/">'
+        head = re.search(r"<head[^>]*>", html, re.I)
+        html = html[:head.end()] + tag + html[head.end():] if head else tag + html
+    with open(os.path.join(RUNTIME_DIR, "_bg.html"), "w", encoding="utf-8") as handle:
+        handle.write(html)
 
 
 def bg_url():
@@ -157,24 +184,28 @@ def ensure_background():
             return True
 
         _clear_bg_files()
-        with Image.open(source) as probe:
-            animated = bool(getattr(probe, "is_animated", False)) and int(getattr(probe, "n_frames", 1)) > 1
-            fmt = (probe.format or "").upper()
-        if animated:
-            target = os.path.join(RUNTIME_DIR, "_bg.gif")
-            if fmt == "GIF":
-                shutil.copyfile(source, target)
-            else:
-                _animated_to_gif(source, target)
+        ext = os.path.splitext(source)[1].lower().lstrip(".")
+        if ext in BG_PAGE_EXTS:
+            _stage_bg_page(source)
         else:
-            with Image.open(source) as still:
-                try:
-                    still.seek(0)
-                except Exception:  # noqa: BLE001
-                    pass
-                still = still.convert("RGB")
-                still.thumbnail((1920, 1920), Image.LANCZOS)
-                still.save(os.path.join(RUNTIME_DIR, "_bg.jpg"), "JPEG", quality=84)
+            with Image.open(source) as probe:
+                animated = bool(getattr(probe, "is_animated", False)) and int(getattr(probe, "n_frames", 1)) > 1
+                fmt = (probe.format or "").upper()
+            if animated:
+                target = os.path.join(RUNTIME_DIR, "_bg.gif")
+                if fmt == "GIF":
+                    shutil.copyfile(source, target)
+                else:
+                    _animated_to_gif(source, target)
+            else:
+                with Image.open(source) as still:
+                    try:
+                        still.seek(0)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    still = still.convert("RGB")
+                    still.thumbnail((1920, 1920), Image.LANCZOS)
+                    still.save(os.path.join(RUNTIME_DIR, "_bg.jpg"), "JPEG", quality=84)
         with open(BG_STAMP, "w", encoding="utf-8") as handle:
             handle.write(stamp)
         return True
@@ -253,6 +284,7 @@ def snapshot():
         "theme": app_conf.get("theme") or "pine",
         "accent": app_conf.get("accent") or "",
         "bgDim": app_conf.get("bgDim", 30),
+        "bgFit": app_conf.get("bgFit") or "cover",
         "bgUrl": bg_url(),
         "errors": ["%s：%s" % (pid, msg) for pid, msg in plugins_host.errors()],
     }
@@ -262,6 +294,10 @@ def snapshot():
 _ACCEL_TEST = {"running": False, "key": "", "error": "", "mapping": 0,
                "failed": [], "finishedAt": 0.0}
 _ACCEL_LOCK = threading.Lock()
+
+# 垃圾扫描跑在后台线程里，前端轮询读数；同一时刻只留一个任务
+_DISK_JOB = None
+_DISK_JOB_LOCK = threading.Lock()
 
 
 def _space_state():
@@ -673,9 +709,30 @@ class Api(object):
     # ---- 垃圾清理
     def disk_targets(self):
         return [{"name": t["name"], "path": t["path"], "desc": t["desc"],
+                 "category": t.get("category") or "临时文件",
                  "needAdmin": bool(t.get("need_admin")),
                  "exists": os.path.isdir(t["path"])}
                 for t in disk_cleaner.get_targets()]
+
+    def disk_scan_start(self):
+        """起一次后台扫描，立即返回。前端靠 disk_scan_state 轮询画进度。"""
+        global _DISK_JOB
+        targets = disk_cleaner.get_targets()
+        if not targets:
+            return {"running": False, "finished": True, "total": 0, "done": 0,
+                    "files": 0, "size": 0, "elapsed": 0, "items": []}
+        with _DISK_JOB_LOCK:
+            if _DISK_JOB is not None and _DISK_JOB.running:
+                return _DISK_JOB.state()
+            _DISK_JOB = disk_cleaner.ScanJob(targets)
+        return _DISK_JOB.start()
+
+    def disk_scan_state(self):
+        job = _DISK_JOB
+        if job is None:
+            return {"running": False, "finished": False, "total": 0, "done": 0,
+                    "files": 0, "size": 0, "elapsed": 0, "items": []}
+        return job.state()
 
     def disk_scan(self):
         rows = []
@@ -834,6 +891,7 @@ class Api(object):
             "accent": app_conf.get("accent") or "",
             "bgImage": app_conf.get("bgImage") or "",
             "bgUrl": bg_url(),
+            "bgFit": app_conf.get("bgFit") or "cover",
             "bgDim": int(app_conf.get("bgDim", 30) or 0),
             "closeAction": app_conf.get("closeAction") or "tray",
             "hideHint": bool(app_conf.get("hideHint", True)),
@@ -849,11 +907,13 @@ class Api(object):
         }
 
     def settings_set(self, key, value):
-        allowed = {"theme", "accent", "bgImage", "bgDim", "closeAction",
+        allowed = {"theme", "accent", "bgImage", "bgFit", "bgDim", "closeAction",
                    "hideHint", "trayMetrics", "cacheDir",
                    "updateAuto", "updateInterval"}
         if key not in allowed:
             return {"ok": False, "reason": "不认识的设置项：%s" % key}
+        if key == "bgFit" and str(value) not in BG_FIT:
+            return {"ok": False, "reason": "展示方式只有 cover / contain / tile / center"}
         if key == "bgDim":
             try:
                 value = max(0, min(100, int(value)))
@@ -872,16 +932,21 @@ class Api(object):
         return {"ok": bool(ok), "reason": "" if ok else "无法写入配置文件"}
 
     def bg_pick(self):
-        """弹系统文件选择框挑背景图，返回新路径（取消返回空串）。"""
+        """弹系统文件选择框挑背景，返回新路径（取消返回空串）。图片、动图、html 页面都行。"""
         try:
             picked = self.window.create_file_dialog(
                 webview.OPEN_DIALOG, allow_multiple=False,
-                file_types=("图片 (*.jpg;*.jpeg;*.png;*.webp;*.gif)", "所有文件 (*.*)"))
+                file_types=("背景 (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.html;*.htm)",
+                            "图片 (*.jpg;*.jpeg;*.png;*.webp;*.gif)",
+                            "HTML 页面 (*.html;*.htm)", "所有文件 (*.*)"))
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "path": "", "reason": "%s: %s" % (type(exc).__name__, exc)}
         path = picked[0] if picked else ""
         if not path:
             return {"ok": True, "path": ""}
+        ext = os.path.splitext(path)[1].lower().lstrip(".")
+        if ext not in ("jpg", "jpeg", "png", "webp", "gif") and ext not in BG_PAGE_EXTS:
+            return {"ok": False, "path": "", "reason": "这个扩展名用不了：.%s" % ext}
         if not settings.save_app(bgImage=path):
             return {"ok": False, "path": "", "reason": "配置写不进去"}
         ensure_background()
@@ -1224,7 +1289,7 @@ RPC_METHODS = {
     "bootstrap", "refresh", "toggle", "minimize", "toggle_max", "close", "log",
     "plugin_detail", "plugin_save", "plugin_action",
     "memory_status", "memory_clean", "memory_purge", "memory_flush",
-    "disk_targets", "disk_scan", "disk_clean",
+    "disk_targets", "disk_scan", "disk_scan_start", "disk_scan_state", "disk_clean",
     "open_path", "open_folder",
     "process_list", "process_detail", "process_kill", "process_suspend", "process_resume",
     "apps_list", "app_action", "app_command",
@@ -1251,12 +1316,50 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        # 背景图在配置目录里，不在静态目录里，单独接一下（静态 jpg，或动图 gif / webp / png）
+        # 背景文件在配置目录里，不在静态目录里，单独接一下（图片、gif，或 html 页面）
         base = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
         if base.startswith("_bg.") and base[4:] in BG_EXTS:
             self._send_bg(base)
             return
+        # HTML 背景里引用的 css/js/图片，从用户那个 html 所在目录读
+        if self.path.split("?")[0].startswith("/_bgasset/"):
+            self._send_asset()
+            return
         super().do_GET()
+
+    def _send_asset(self):
+        folder = _bg_page_dir()
+        rel = urllib.parse.unquote(self.path.split("?")[0][len("/_bgasset/"):])
+        if not folder or not rel:
+            self.send_error(404)
+            return
+        try:
+            root = os.path.realpath(folder)
+            target = os.path.realpath(os.path.join(root, rel.replace("/", os.sep)))
+        except OSError:
+            self.send_error(404)
+            return
+        if target != root and not target.startswith(root + os.sep):
+            self.send_error(404)          # 路径穿越，挡掉
+            return
+        if not os.path.isfile(target):
+            self.send_error(404)
+            return
+        try:
+            with open(target, "rb") as handle:
+                body = handle.read()
+        except OSError:
+            self.send_error(404)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(target)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            pass
 
     def _send_bg(self, name):
         path = os.path.join(RUNTIME_DIR, name)

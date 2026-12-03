@@ -9,11 +9,45 @@
     clay: { label: '陶土', base: '#141110', accent: '#bd875e' },
   };
   const ORDER = ['deep', 'graphite', 'pine', 'clay'];
+  const FITS = [
+    ['cover', '铺满', '填满窗口，多出来的裁掉'],
+    ['contain', '完整', '整张都显示，可能留边'],
+    ['tile', '平铺', '按原尺寸重复铺满'],
+    ['center', '居中', '原尺寸居中，四周露出底色'],
+  ];
 
   let conf = null;
   let polling = null;
   let downloaded = '';
   let lastVersion = '';
+
+  function isPageBg(path) {
+    return /\.html?$/i.test(String(path || '').split('?')[0].toLowerCase());
+  }
+
+  function renderFit(current, disabled) {
+    const box = $('#set-fit');
+    box.innerHTML = FITS.map(([id, label, hint]) => {
+      const on = id === current;
+      return `<button class="btn sm${on ? '' : ' ghost'}" data-fit="${id}" title="${hint}"
+        ${disabled ? 'disabled' : ''}>${label}</button>`;
+    }).join('') + (disabled ? '<span class="note">HTML 背景按页面自己铺满，这几档只对图片生效</span>' : '');
+    box.querySelectorAll('[data-fit]').forEach(node => {
+      node.addEventListener('click', () => pickFit(node.dataset.fit));
+    });
+  }
+
+  async function pickFit(fit) {
+    try {
+      const result = await rpc('settings_set', 'bgFit', fit);
+      if (!result.ok) { toast(result.reason || '保存失败', true); return; }
+      conf.bgFit = fit;
+      $('#photo').classList.remove('fit-cover', 'fit-contain', 'fit-tile', 'fit-center');
+      $('#photo').classList.add('fit-' + fit);
+      renderFit(fit, false);
+      toast('背景改为「' + (FITS.find(item => item[0] === fit) || [, fit])[1] + '」');
+    } catch (err) { toast(String(err.message || err), true); }
+  }
 
   function paintTheme(themeId, accent) {
     const spec = THEMES[themeId] || THEMES.pine;
@@ -65,7 +99,8 @@
     $('#set-dim').value = data.bgDim;
     $('#set-dim-val').textContent = data.bgDim + '%';
     document.documentElement.style.setProperty('--dim', (data.bgDim / 100).toFixed(2));
-    refreshPhoto(data.bgUrl);
+    refreshPhoto(data.bgUrl, data.bgFit);
+    renderFit(data.bgFit || 'cover', isPageBg(data.bgImage || data.bgUrl));
 
     $('#set-version').textContent = `v${data.version} · ${data.portable ? '便携版' : '安装版'}`;
     $('#set-cur-version').textContent = `${data.version} · ${data.portable ? '便携版' : '安装版'} · 更新源 ${data.updateRepo || '（空）'}`;
@@ -116,14 +151,8 @@
     }
   }
 
-  function refreshPhoto(url) {
-    const photo = $('#photo');
-    if (url) {
-      const base = String(url).split('?')[0];
-      photo.style.backgroundImage = 'url("' + base + '?v=' + Date.now() + '")';
-    } else {
-      photo.style.backgroundImage = '';
-    }
+  function refreshPhoto(url, fit) {
+    window.WT.applyBackground(url, fit || (conf && conf.bgFit));
   }
 
   async function pickBackground() {
@@ -131,10 +160,12 @@
       const result = await rpc('bg_pick');
       if (!result.ok) { toast(result.reason || '选择失败', true); return; }
       if (!result.path) return;
+      const isPage = isPageBg(result.path);
       $('#set-bg-path').textContent = result.path;
       conf.bgImage = result.path;
-      refreshPhoto(result.bgUrl);
-      toast('背景图已换');
+      refreshPhoto(result.bgUrl, conf.bgFit);
+      renderFit(conf.bgFit || 'cover', isPage);
+      toast(isPage ? '背景页面已换上（页面里的脚本在沙箱里跑，碰不到配置）' : '背景图已换');
     } catch (err) { toast(String(err.message || err), true); }
   }
 
@@ -144,8 +175,9 @@
       if (!result.ok) { toast('清除失败', true); return; }
       $('#set-bg-path').textContent = '未设置（用深色底）';
       conf.bgImage = '';
-      refreshPhoto('');
-      toast('背景图已清除');
+      refreshPhoto('', conf.bgFit);
+      renderFit(conf.bgFit || 'cover', false);
+      toast('背景已清除');
     } catch (err) { toast(String(err.message || err), true); }
   }
 

@@ -72,6 +72,7 @@ def _defaults():
             "theme": "deep",
             "accent": "",
             "bgImage": "",
+            "bgFit": "cover",
             "bgDim": 30,
             "closeAction": "tray",
             "hideHint": True,

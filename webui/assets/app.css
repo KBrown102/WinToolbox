@@ -42,6 +42,24 @@ html, body {
   filter: brightness(.88) saturate(.92);
 }
 
+/* 展示方式：四档由设置页写进 class，覆盖上面那组默认值 */
+#photo.fit-cover   { background-size: cover;   background-repeat: no-repeat; background-position: center; }
+#photo.fit-contain { background-size: contain; background-repeat: no-repeat; background-position: center; }
+#photo.fit-tile    { background-size: auto;    background-repeat: repeat;    background-position: left top; }
+#photo.fit-center  { background-size: auto;    background-repeat: no-repeat; background-position: center; }
+
+/* HTML 背景：独立文档铺满，不接鼠标，免得挡住上面的卡片 */
+#photo-html {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+  filter: brightness(.88) saturate(.92);
+}
+
 #scrim {
   position: fixed;
   inset: 0;
@@ -471,6 +489,62 @@ input[type="range"] { accent-color: var(--accent); }
 .table tbody tr.on { background: rgba(104, 160, 137, .16); }
 .table .num { text-align: right; }
 .table .path { color: var(--ink-3); }
+
+/* 扫描进度：进度条 + 一行读数，只在扫描期间出现 */
+.scan-bar { display: flex; align-items: center; gap: 12px; }
+.scan-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+}
+.scan-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width .25s linear;
+}
+.scan-bar.done .scan-fill { background: #7cc49a; }
+.scan-text { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+
+/* 状态点与转圈：橙=有得清，绿=干净，红=读不了 */
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  vertical-align: 1px;
+}
+.dot.warn { background: #d9a441; }
+.dot.ok { background: #7cc49a; }
+.dot.bad { background: #c9685f; }
+.spin {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 7px;
+  border: 1.5px solid rgba(255, 255, 255, .16);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 分组行：一个类别一条，组头写这类有多少、能清多少 */
+.table .group-row td {
+  padding: 13px 12px 5px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.group-row .gname { font-weight: 600; color: var(--ink-2); margin-right: 9px; }
+.group-row.warn .gname { color: #e0b062; }
+.group-row.ok .gname { color: #87c8a3; }
+.group-row .gmeta { margin-right: 9px; }
 
 /* 日志 */
 .log {

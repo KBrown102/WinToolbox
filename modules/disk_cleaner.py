@@ -7,8 +7,13 @@
 
 import os
 import stat
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 # 每个清理项需要保留的最小豁免条件：这里不做时间过滤，全部按"删除目标目录内的文件"处理。
+
+CATEGORY_ORDER = ("临时文件", "系统更新缓存", "日志与转储", "浏览器缓存", "缩略图缓存")
 
 
 def _env(*names):
@@ -33,21 +38,21 @@ def get_targets() -> list:
     program_data = _env("ProgramData") or r"C:\ProgramData"
 
     candidates = [
-        ("用户临时文件", _env("TEMP", "TMP"), "当前用户临时目录，需退出占用文件的程序", False),
-        ("系统临时文件", os.path.join(win, "Temp"), "Windows 系统临时目录，部分文件需管理员权限", True),
-        ("Windows 更新缓存", os.path.join(win, "SoftwareDistribution", "Download"), "已下载的系统更新安装包，需管理员权限", True),
-        ("Windows 日志", os.path.join(win, "Logs"), "系统与组件日志，需管理员权限", True),
-        ("错误报告缓存", _join(local, "Microsoft", "Windows", "WER"), "Windows 错误报告临时数据", False),
-        ("内存转储文件", _join(local, "CrashDumps"), "程序崩溃转储文件", False),
-        ("缩略图/图标缓存", _join(local, "Microsoft", "Windows", "Explorer"), "资源管理器缩略图与图标缓存", False),
-        ("IE / 系统网络缓存", _join(local, "Microsoft", "Windows", "INetCache"), "系统网络访问缓存", False),
-        ("Edge 缓存", _join(local, "Microsoft", "Edge", "User Data", "Default", "Cache"), "Edge 浏览器缓存", False),
-        ("Chrome 缓存", _join(local, "Google", "Chrome", "User Data", "Default", "Cache"), "Chrome 浏览器缓存", False),
-        ("系统常规转储", _join(program_data, "Microsoft", "Windows", "WER"), "全局错误报告数据，需管理员权限", True),
+        ("用户临时文件", _env("TEMP", "TMP"), "当前用户临时目录，需退出占用文件的程序", False, "临时文件"),
+        ("系统临时文件", os.path.join(win, "Temp"), "Windows 系统临时目录，部分文件需管理员权限", True, "临时文件"),
+        ("Windows 更新缓存", os.path.join(win, "SoftwareDistribution", "Download"), "已下载的系统更新安装包，需管理员权限", True, "系统更新缓存"),
+        ("Windows 日志", os.path.join(win, "Logs"), "系统与组件日志，需管理员权限", True, "日志与转储"),
+        ("错误报告缓存", _join(local, "Microsoft", "Windows", "WER"), "Windows 错误报告临时数据", False, "日志与转储"),
+        ("内存转储文件", _join(local, "CrashDumps"), "程序崩溃转储文件", False, "日志与转储"),
+        ("缩略图/图标缓存", _join(local, "Microsoft", "Windows", "Explorer"), "资源管理器缩略图与图标缓存", False, "缩略图缓存"),
+        ("IE / 系统网络缓存", _join(local, "Microsoft", "Windows", "INetCache"), "系统网络访问缓存", False, "浏览器缓存"),
+        ("Edge 缓存", _join(local, "Microsoft", "Edge", "User Data", "Default", "Cache"), "Edge 浏览器缓存", False, "浏览器缓存"),
+        ("Chrome 缓存", _join(local, "Google", "Chrome", "User Data", "Default", "Cache"), "Chrome 浏览器缓存", False, "浏览器缓存"),
+        ("系统常规转储", _join(program_data, "Microsoft", "Windows", "WER"), "全局错误报告数据，需管理员权限", True, "日志与转储"),
     ]
 
     targets = []
-    for name, path, desc, need_admin in candidates:
+    for name, path, desc, need_admin, category in candidates:
         if path and os.path.isdir(path):
             targets.append(
                 {
@@ -55,6 +60,7 @@ def get_targets() -> list:
                     "path": path,
                     "desc": desc,
                     "need_admin": need_admin,
+                    "category": category,
                 }
             )
     return targets
@@ -63,24 +69,36 @@ def get_targets() -> list:
 def scan_target(path: str, progress_cb=None) -> dict:
     """统计目录内文件数量与总占用大小。
 
+    用 scandir 的 DirEntry 一路走：目录项的类型和大小都在枚举时一并取到，
+    比 os.walk + os.path.getsize 每个文件少一次系统调用，目录大的时候差得明显。
+
     progress_cb: 回调 dict {"files": 已统计文件数, "size": 累计字节}
     """
     total_size = 0
     file_count = 0
     dir_count = 0
+    stack = [path]
 
-    for root, dirs, files in os.walk(path, onerror=lambda err: None):
-        dir_count += len(dirs)
-        for name in files:
-            full = os.path.join(root, name)
+    while stack:
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as handle:
+                entries = list(handle)
+        except OSError:
+            continue
+        for entry in entries:
             try:
-                if os.path.islink(full):
+                if entry.is_dir(follow_symlinks=False):
+                    dir_count += 1
+                    stack.append(entry.path)
                     continue
-                total_size += os.path.getsize(full)
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                total_size += entry.stat(follow_symlinks=False).st_size
                 file_count += 1
             except OSError:
                 continue
-            if progress_cb and file_count % 200 == 0:
+            if progress_cb and file_count % 500 == 0:
                 progress_cb({"files": file_count, "size": total_size})
 
     if progress_cb:
@@ -179,3 +197,91 @@ def clean_targets(targets, progress_cb=None) -> dict:
         "freed": sum(r["freed"] for r in results),
     }
     return summary
+
+
+class ScanJob:
+    """一次垃圾扫描任务。
+
+    几个目标目录并行扫（默认 3 个线程，机械盘上 3 个已经够，再多只会抢磁道），
+    每个目标的状态单独记，前端每 300ms 轮询 state() 就能画进度、分组和状态点。
+    """
+
+    def __init__(self, targets, workers=3):
+        self.items = [{
+            "name": t["name"],
+            "path": t["path"],
+            "category": t.get("category") or "临时文件",
+            "status": "waiting",
+            "files": 0,
+            "size": 0,
+            "dirs": 0,
+            "error": "",
+        } for t in targets]
+        self.total = len(self.items)
+        self.done = 0
+        self.running = False
+        self.started = 0.0
+        self.finished = 0.0
+        self._lock = threading.Lock()
+        self._workers = max(1, min(int(workers), self.total or 1))
+        self._thread = None
+
+    def start(self):
+        if self._thread:
+            return self.state()
+        self.running = True
+        self.started = time.time()
+        self._thread = threading.Thread(target=self._run, name="disk-scan", daemon=True)
+        self._thread.start()
+        return self.state()
+
+    def _run(self):
+        try:
+            with ThreadPoolExecutor(max_workers=self._workers) as pool:
+                futures = [pool.submit(self._one, index) for index in range(self.total)]
+                for future in futures:
+                    future.result()
+        finally:
+            with self._lock:
+                self.running = False
+                self.finished = time.time()
+
+    def _one(self, index):
+        item = self.items[index]
+
+        def progress(detail):
+            with self._lock:
+                item["files"] = detail["files"]
+                item["size"] = detail["size"]
+
+        with self._lock:
+            item["status"] = "scanning"
+        try:
+            stats = scan_target(item["path"], progress_cb=progress)
+            with self._lock:
+                item["status"] = "done"
+                item["files"] = stats["files"]
+                item["size"] = stats["size"]
+                item["dirs"] = stats["dirs"]
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                item["status"] = "error"
+                item["error"] = "%s: %s" % (type(exc).__name__, exc)
+        finally:
+            with self._lock:
+                self.done += 1
+
+    def state(self):
+        with self._lock:
+            start = self.started or time.time()
+            end = self.finished or time.time()
+            return {
+                "running": self.running,
+                "finished": bool(self.finished),
+                "total": self.total,
+                "done": self.done,
+                "files": sum(item["files"] for item in self.items),
+                "size": sum(item["size"] for item in self.items),
+                "elapsed": round(max(end - start, 0.0), 1),
+                "items": [dict(item) for item in self.items],
+            }

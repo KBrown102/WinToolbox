@@ -128,9 +128,40 @@ function applyLook(themeId, accent) {
 }
 
 window.WT = { $, $all, esc, fmtBytes, fmtPercent, toast, rpc, confirm: confirmBox,
-              menu: showMenu, THEMES, applyLook,
+              menu: showMenu, THEMES, applyLook, applyBackground,
               reloadWidgets: flag => loadWidgets(flag !== false) };
 window.PAGES = PAGES_READY;
+
+/* ------------------------------------------------------------------ 背景层 */
+/* 图片走 #photo 的 CSS 背景，html 页面塞进 iframe；两者同一时刻只显示一个。 */
+function applyBackground(url, fit) {
+  const photo = $('#photo');
+  const frame = $('#photo-html');
+  const ext = String(url || '').split('?')[0].toLowerCase();
+  const isPage = ext.endsWith('.html');
+  if (isPage) {
+    const src = ext + '?v=' + Date.now();
+    if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+    frame.hidden = false;
+    photo.style.backgroundImage = '';
+    photo.style.background = 'transparent';
+    return;
+  }
+  if (frame) {
+    frame.hidden = true;
+    frame.removeAttribute('src');
+  }
+  const mode = ['cover', 'contain', 'tile', 'center'].includes(fit) ? fit : 'cover';
+  photo.classList.remove('fit-cover', 'fit-contain', 'fit-tile', 'fit-center');
+  photo.classList.add('fit-' + mode);
+  if (url) {
+    photo.style.background = '';
+    photo.style.backgroundImage = 'url("' + url + '")';
+  } else {
+    photo.style.backgroundImage = '';
+    photo.style.background = 'transparent';
+  }
+}
 
 /* ------------------------------------------------------------------ 组件中心 */
 let state = { cards: [], count: '—' };
@@ -194,13 +225,7 @@ function applyTheme(data) {
   }
   const dim = Math.max(0, Math.min(100, Number(data.bgDim) || 0)) / 100;
   document.documentElement.style.setProperty('--dim', dim.toFixed(2));
-  const photo = $('#photo');
-  if (data.bgUrl) {
-    photo.style.backgroundImage = 'url("' + data.bgUrl + '")';
-  } else {
-    photo.style.backgroundImage = '';
-    photo.style.background = 'transparent';
-  }
+  applyBackground(data.bgUrl, data.bgFit);
 }
 
 async function onSwitch(event, node) {
