@@ -63,8 +63,8 @@
 
 ### 方式零：安装包（正式上线形态）
 
-双击 `dist\WinToolbox-Setup-<版本>.exe`，跟着向导走（简体中文）。装完开始菜单和桌面（可选）都有入口，
-控制面板能卸载；默认装到 `Program Files\WinToolbox`，需要管理员。详见 8.8。
+双击 `dist\WildCodeToolbox-Setup-<版本>.exe`，跟着向导走（简体中文）。装完开始菜单和桌面（可选）都有入口，
+控制面板能卸载；默认装到 `Program Files\WildCodeToolbox`，需要管理员。详见 8.8、8.16。
 
 ### 方式一：一键启动脚本（推荐）
 
@@ -94,12 +94,12 @@ python main.py
 启动_Steam商城加速.bat      :: 只开 Steam 加速（自动申请管理员）
 
 python main.py --app shelf            :: 等价命令行写法
-WinToolbox.exe --app steam_accel      :: 打包后的 exe 同样支持
+WildCodeToolbox.exe --app steam_accel :: 打包后的 exe 同样支持
 ```
 
 组件 id 就是 `plugins/` 下的目录名；不带 `--app` 时仍是完整工具箱。
-独立窗口有自己的单实例锁（`WinToolbox.App.<id>`），可以和完整工具箱同时运行，
-配置都读写同一份 `%APPDATA%\WinToolbox\config.json`。
+独立窗口有自己的单实例锁（`WinToolbox.App.<id>`，内部标识没跟着改名），可以和完整工具箱同时运行，
+配置都读写同一份 `%APPDATA%\WildCodeToolbox\config.json`。
 
 ## 3. 功能一览
 
@@ -225,9 +225,9 @@ WinToolbox/
 │  ├─ version_info.txt          # exe 版本资源（当前 2.9.2.0，无 BOM）
 │  └─ verify/                   # 冒烟脚本与性能探头（smoke_*、probe_*、e2e_*，见 7. 与 8.3）
 ├─ img/wintoolbox_shot.png      # 界面截图（用于使用说明文档）
-├─ dist/WinToolbox.exe          # 便携版（单文件，直接跑）
-├─ dist/WinToolbox/             # 目录版（安装包的原料，启动快、不依赖 %TEMP% 解压）
-├─ dist/WinToolbox-Setup-*.exe  # 安装包（Inno Setup 产出）
+├─ dist/WildCodeToolbox.exe          # 便携版（单文件，直接跑）
+├─ dist/WildCodeToolbox/             # 目录版（安装包的原料，启动快、不依赖 %TEMP% 解压）
+├─ dist/WildCodeToolbox-Setup-*.exe  # 安装包（Inno Setup 产出）
 └─ build/                       # PyInstaller 中间产物（可整目录删除）
 ```
 
@@ -688,8 +688,9 @@ GitHub 加速再重试。中断后重试带 `Range` 从 `.part` 续着下，不�
 再核对 release 资产里的 `sha256:` 摘要，两项都对才改名成正式文件，然后 `subprocess` 起安装包
 （`/SILENT /NORESTART /CLOSEAPPLICATIONS`），本程序先退出。下载不完整、校验不符都会删掉半截文件并报错，可重试。
 
-挑安装包靠文件名打分：含 `setup`/`installer`/`安装` 加 2 分，含 `wintoolbox` 加 1 分，排除 `portable`/`onefile`/
-`.sha256`/`.sig`/`checksum`，只收 `.exe`。所以发布时**安装包必须叫 `WinToolbox-Setup-<版本>.exe`**，
+挑安装包靠文件名打分：含 `setup`/`installer`/`安装` 加 2 分，含 `wintoolbox` 加 1 分（改名后这 1 分拿不到了，
+不影响：安装包 2 分、便携版 0 分），排除 `portable`/`onefile`/`.sha256`/`.sig`/`checksum`，只收 `.exe`。
+所以发布时**安装包名字里必须带 `Setup`**（现在叫 `WildCodeToolbox-Setup-<版本>.exe`），
 否则会提示「新版本里没找到安装包」。
 
 复测：
@@ -702,11 +703,11 @@ python tools\verify\smoke_设置页.py     :: 17 项（调色板 / 面板 / 外�
 发布一个版本的顺序（仓库 `https://github.com/KBrown102/WinToolbox` 已建好）：
 
 1. `python tools\bump_version.py 2.9.1`（`appinfo.py` 与 `version_info.txt` 一起改）；
-2. 先关掉在跑的 WinToolbox（不然覆盖 dist 里的 exe 报 PermissionError），再 `python tools\build_exe.py --mode both`；
+2. 先关掉在跑的 WildCodeToolbox（不然覆盖 dist 里的 exe 报 PermissionError），再 `python tools\build_exe.py --mode both`；
 3. `python tools\build_installer.py`；
 4. `git add -A` → `git commit -m "v2.9.1.0"` → `git tag -a v2.9.1.0 -m "v2.9.1.0"` → `git push origin main --tags`；
-5. 在 Releases 里按 tag `v2.9.1.0` 发版，资产传 `dist\WinToolbox-Setup-2.9.1.0.exe`（名字必须带 `Setup`），
-   便携版再传一个 `dist\WinToolbox.exe`；正文写更新说明（会原样显示在弹窗里）；
+5. 在 Releases 里按 tag `v2.9.1.0` 发版，资产传 `dist\WildCodeToolbox-Setup-2.9.1.0.exe`（名字必须带 `Setup`），
+   便携版再传一个 `dist\WildCodeToolbox.exe`；正文写更新说明（会原样显示在弹窗里）；
 6. 装一次新版，点「立即检查」确认显示「已是最新」。
 
 发版后 `https://api.github.com/repos/KBrown102/WinToolbox/releases/latest` 就是客户端实际读的地址，
@@ -1307,6 +1308,73 @@ v3.4 补成跟扫描同一套的做法：
 包内 `assets/pages/disk.js` 带 `disk-done` 与 `disk_clean_cancel`、`assets/app.js` 带 `bindBgBar`。
 截图 `docs\界面审视_20261203\v34_pkg_video.png`。
 
+## 8.16 改名为 WildCodeToolbox（v3.4.1）
+
+产品名从 v3.0 起就是「WildCode 系统优化工具」，窗口标题、exe 产品名、开始菜单与桌面快捷方式、
+控制面板卸载项都早改了，只剩文件名这一层还叫 WinToolbox。这版把文件名补齐：
+
+| 位置 | v3.4.0.0 | v3.4.1.0 |
+| --- | --- | --- |
+| 便携版 | `dist\WinToolbox.exe` | `dist\WildCodeToolbox.exe` |
+| 目录版 | `dist\WinToolbox\WinToolbox.exe` | `dist\WildCodeToolbox\WildCodeToolbox.exe` |
+| 安装包 | `WinToolbox-Setup-3.4.0.0.exe` | `WildCodeToolbox-Setup-3.4.1.0.exe` |
+| 安装目录（新装） | `Program Files\WinToolbox` | `Program Files\WildCodeToolbox` |
+| 文件属性描述 | `WildCode Windows Toolbox` | `WildCode 系统优化工具` |
+| 窗口标题 | `系统优化工具` | `WildCode 系统优化工具`（取 `appinfo.APP_TITLE`） |
+| 右键菜单文案 | 用 WinToolbox 粉碎 | 用 WildCode 粉碎 |
+
+**内部标识一个都没跟着改**，改了会留脏数据或断功能：
+
+| 保留的字符串 | 改了的后果 |
+| --- | --- |
+| 自启注册值名 `WinToolbox` | 旧值留在 Run 键里指向不存在的 exe，每次开机弹报错 |
+| 右键菜单键 `WinToolboxShred`（含 iss 里的卸载删键） | 老机器上那条菜单删不掉 |
+| `Software\WinToolbox\DisabledStartup` 与被禁用启动项的搬家目录 | 用户禁用过的启动项会重新复活 |
+| CA 文件名 `WinToolbox-CA.pem/.key` 与证书 CN | 等于换根证书，装过加速功能的机器要重装证书 |
+| 单实例互斥体 `Local\WinToolbox.SingleInstance.Mutex` | 新旧两版能同时开，各自抢端口 |
+| 更新源 `KBrown102/WinToolbox` | GitHub 仓库改名，所有下载链接跟着变 |
+
+Inno 的 `AppId` 也没动，老安装升级时认得是同一个应用。
+
+### 升级路径实测（本机真装了一遍）
+
+本机原来装的是 `3.1.0.0`，装在 `D:\Program Files\WinToolbox\`。静默装
+`WildCodeToolbox-Setup-3.4.1.0.exe` 之后：
+
+- 装到**原来那个目录**（Inno 记着旧安装路径，老用户不搬家；新装用户才落到 `Program Files\WildCodeToolbox`）；
+- 卸载项变成 `WildCode 系统优化工具 3.4.1.0`；
+- 桌面与开始菜单快捷方式都改指 `D:\Program Files\WinToolbox\WildCodeToolbox.exe`；
+- RestartManager 报告「没有正在使用我们文件的程序」，没去关别人正在跑的实例；
+- 装完能起：`bootstrap` 正常、`disk_targets` 5 项、首页 `<title>` 是「WildCode 系统优化工具」。
+
+第一次装的时候发现两个残留：改名前的 `WinToolbox.exe`（8.7 MB）和 `wintoolbox.log` 一直躺在安装目录里——
+Inno 升级只按新清单覆盖，不会主动删掉改名前留下的旧文件。iss 里补了 [InstallDelete] 点名清掉这两样，
+重装一遍确认目录只剩 `_internal`、`cache`、`unins000.*`、`WildCodeToolbox.exe`。
+
+另外看到的 `is-XXXX.tmp`（4 MB）是 Inno 替换卸载程序时的临时改名文件，安装进程退出后自己删掉，
+不是残留，别手删。
+
+### 更新链路没断
+
+`updater.pick_installer` 不是按死前缀匹配，而是给名字打分：含 `setup`/`installer` 加 2 分、
+含 `wintoolbox` 加 1 分，再排掉 `portable`/`onefile`/`sha256`。改名后安装包仍拿 2 分、便携版 0 分，
+所以**已经装了 3.4.0.0 的人照样能自动更新到 3.4.1.0**。提示文案里写死的 `WinToolbox-Setup-*.exe`
+也改成了 `*-Setup-*.exe`。
+
+### 产物与发版
+
+| 产物 | 大小 | SHA-256 |
+| --- | --- | --- |
+| `dist\WildCodeToolbox.exe`（便携版） | 39964192 B | `b487f2e5d7d5479bad7e29dcb8305a799d5a5dfbdbd99e549407da2b9e7b3264` |
+| `dist\WildCodeToolbox\WildCodeToolbox.exe`（目录版） | 8815432 B | `4ef4e2463e638ce2c3751883c206350ed8590d6d508d2e7cdb275d4334f0d217` |
+| `dist\WildCodeToolbox-Setup-3.4.1.0.exe`（安装包） | 29506880 B | `a5486c7f92f80fcebe56949e7e4b1f4176f662718059b0ed6e57b9db3f206fed` |
+
+三个都盖了 `CN=WildCode` 自签证书 + DigiCert 时间戳，`FileVersion` 3.4.1.0。发在
+<https://github.com/KBrown102/WinToolbox/releases/tag/v3.4.1.0>。
+
+> 读 8.x 早期段落时注意：那些段落里的 `WinToolbox.exe`、`dist\WinToolbox.exe`、`%APPDATA%\WinToolbox`
+> 都是当时的状态。现在 exe 叫 `WildCodeToolbox.exe`，配置在 `%APPDATA%\WildCodeToolbox`（v3.0 就迁过去了）。
+
 ## 9. 常见问题
 
 
@@ -1333,7 +1401,7 @@ v3.4 补成跟扫描同一套的做法：
 | 加速后想完全还原 | 在对应组件详情页点「还原 hosts（移除条目）」；或删除 hosts 中以 `# === WinToolbox:github 加速` / `# === WinToolbox:steam 加速` 开头的标记块（含 END 行），再用系统解析即可 |
 | 点「检查更新」提示「没有可用的更新源」 | 正常不会出现，更新源内置在 `modules\appinfo.py` 的 `DEFAULT_UPDATE_REPO`。出现说明那份代码被改过或 profile 里的 `repo` 被写成空字符串 |
 | 检查更新提示 403 / 限流 | GitHub 未登录接口限流 60 次/小时，等几分钟或换网络；填错仓库名会报 404 |
-| 提示「新版本里没找到安装包」 | Release 资产里要有一份 `.exe`，名字含 `setup`/`installer`，建议就叫 `WinToolbox-Setup-<版本>.exe`；只有便携版时程序不知道该装哪个 |
+| 提示「新版本里没找到安装包」 | Release 资产里要有一份 `.exe`，名字含 `setup`/`installer`，现在叫 `WildCodeToolbox-Setup-<版本>.exe`；只有便携版时程序不知道该装哪个 |
 | 点「下载并安装」后程序消失了 | 正常流程：校验通过后先退出本程序，再起安装包（`/SILENT /NORESTART /CLOSEAPPLICATIONS`），装完安装程序会把新版拉起来 |
 | 改了版本号，弹窗里还是旧的 | 用 `python tools\bump_version.py x.y.z` 同步 `appinfo.py` 与 `version_info.txt`，再重新打包；只改一处不算改 |
 | 装安装包提示要管理员 | 默认装到 `Program Files`，右键安装包「以管理员身份运行」；或安装时把目录改到用户可写的位置 |
@@ -1355,20 +1423,20 @@ python tools\build_installer.py              :: 目录版 → 安装包（需要
 
 | 模式 | 产物 | 用途 |
 | --- | --- | --- |
-| `--mode portable` | `dist\WinToolbox.exe`（约 38 MB） | 单文件，发给别人直接双击跑；每次启动解压到 `%TEMP%\_MEIxxxx` |
-| `--mode onedir` | `dist\WinToolbox\WinToolbox.exe`（目录约 87 MB） | 安装包的原料；没有临时解压目录，启动快，不怕清理软件 |
+| `--mode portable` | `dist\WildCodeToolbox.exe`（约 38 MB） | 单文件，发给别人直接双击跑；每次启动解压到 `%TEMP%\_MEIxxxx` |
+| `--mode onedir` | `dist\WildCodeToolbox\WildCodeToolbox.exe`（目录约 87 MB） | 安装包的原料；没有临时解压目录，启动快，不怕清理软件 |
 | `--mode both` | 上面两个 | 默认 |
-| `tools\build_installer.py` | `dist\WinToolbox-Setup-<版本>.exe`（约 28 MB） | 正式安装包，见 8.8 |
+| `tools\build_installer.py` | `dist\WildCodeToolbox-Setup-<版本>.exe`（约 28 MB） | 正式安装包，见 8.8 |
 
 `build_installer.py` 会依次找 `%INNO_SETUP_ISCC%`、`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`、
 `C:\Program Files (x86)\Inno Setup 6\ISCC.exe`、`C:\Program Files\Inno Setup 6\ISCC.exe`、PATH 里的 `iscc`；
 没装就 `winget install --id JRSoftware.InnoSetup -e`。
 
-打包前先关掉所有 `WinToolbox` 进程，否则 PyInstaller 覆盖 `dist\WinToolbox.exe` 会报
+打包前先关掉所有 `WildCodeToolbox` 进程，否则 PyInstaller 覆盖 `dist\WildCodeToolbox.exe` 会报
 `PermissionError: [WinError 5] 拒绝访问`（托盘常驻进程不会自己退）：
 
 ```powershell
-Get-Process WinToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process WildCodeToolbox -ErrorAction SilentlyContinue | Stop-Process -Force
 ```
 
 `--add-data "plugins;plugins"` 必须带上，否则 exe 里没有组件插件目录，组件中心会是空的。
@@ -1383,7 +1451,7 @@ pywebview 的 Windows 后端还要补 hidden-import：`webview.platforms.edgechr
 **别手写 `python -m PyInstaller ...` 跳过 `tools\build_exe.py`**：插件目录是数据打包，插件里的
 `from modules import space_monitor`、`from gui.shelf import ...` 静态分析扫不到，漏掉就只在冻结版报 ImportError（v2.8.1 修过一次）。
 
-打包后的 exe 同样支持单组件模式：`WinToolbox.exe --app shelf`（同一个 exe，只是窗口里只放这一个组件）。
+打包后的 exe 同样支持单组件模式：`WildCodeToolbox.exe --app shelf`（同一个 exe，只是窗口里只放这一个组件）。
 
 便携版的图标等静态资源通过 `modules\paths.py` 的 `resource_path()` 定位（冻结后指向 `sys._MEIPASS` 解压目录），
 日志写入 exe 同级目录，因此可放在任意路径直接运行。

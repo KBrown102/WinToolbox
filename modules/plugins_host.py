@@ -173,7 +173,7 @@ class Plugin(object):
         if spec.endswith(".py"):
             path = spec if os.path.isabs(spec) else os.path.join(self.dir, spec)
             if not os.path.isfile(path):
-                raise ValueError("界面模块不存在：%s（关闭所有 WinToolbox 进程后重新打开即可恢复）" % path)
+                raise ValueError("界面模块不存在：%s（关闭所有 WildCode 系统优化工具进程后重新打开即可恢复）" % path)
             name = "wintoolbox_ui_%s" % self.id.replace("-", "_")
             loader = importlib.util.spec_from_file_location(name, path)
             module = importlib.util.module_from_spec(loader)

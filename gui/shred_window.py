@@ -2,7 +2,7 @@
 """文件粉碎的独立小窗口。
 
 两个入口共用这一份界面：
-- 资源管理器右键（`WinToolbox.exe --shred "%1"`）→ 独立进程，只开这一个窗口；
+- 资源管理器右键（`WildCodeToolbox.exe --shred "%1"`）→ 独立进程，只开这一个窗口；
 - 主窗口托盘菜单「文件粉碎…」→ 在主窗口上开一个 Toplevel。
 
 界面本体还是 gui.tab_shredder.ShredderTab，只是给它一个能写状态栏的宿主。

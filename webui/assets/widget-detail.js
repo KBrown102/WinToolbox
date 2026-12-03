@@ -246,7 +246,7 @@
           <button class="btn ghost" data-act="menu_install">重新注册右键菜单</button>
           <button class="btn ghost" data-act="menu_remove">移除右键菜单</button>
         </div>
-        <p class="note">开关和这两个按钮改的是同一件事：资源管理器里那条「用 WinToolbox 粉碎」的 verb。</p>
+        <p class="note">开关和这两个按钮改的是同一件事：资源管理器里那条「用 WildCode 粉碎」的 verb。</p>
       </div>`;
     }
     return '';

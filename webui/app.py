@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""WinToolbox 的 WebView2 外壳：组件中心与六个功能页都在这里。
+"""WildCode 系统优化工具的 WebView2 外壳：组件中心与六个功能页都在这里。
 
     python webui/app.py       只调试外壳
     python main.py            正式入口（单实例、自动启动、右键粉碎都在那边）
@@ -75,7 +75,7 @@ BG_FIT = ("cover", "contain", "tile", "center")  # 铺满 / 完整 / 平铺 / �
 BG_MAX_FRAMES = 90                              # 动图转 GIF 时最多保留的帧数
 
 MODE_LABELS = {"direct": "直连 IP", "relay": "分片转发", "ca": "证书模式"}
-WINDOW_TITLE = "系统优化工具"
+WINDOW_TITLE = appinfo.APP_TITLE  # 「WildCode 系统优化工具」，与模块里的 APP_TITLE 同源
 
 u32 = ctypes.WinDLL("user32", use_last_error=True)
 

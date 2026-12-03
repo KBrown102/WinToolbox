@@ -7,7 +7,7 @@
 """
 
 APP_TITLE = "WildCode 系统优化工具"
-__version__ = "3.4.0.0"
+__version__ = "3.4.1.0"
 APP_VERSION = "v%s" % ".".join(__version__.split(".")[:2])  # v2.9
 APP_ID = "WinToolbox"
 PUBLISHER = "WildCode"

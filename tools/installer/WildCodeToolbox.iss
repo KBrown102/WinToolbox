@@ -1,10 +1,11 @@
-; WinToolbox 安装包脚本（Inno Setup 6）
+; WildCode 系统优化工具 安装包脚本（Inno Setup 6）
 ; 构建：python tools\build_installer.py
 ; 参数由构建脚本传入：MyAppVersion / MyAppDir（目录版产物）/ MySourceRoot（仓库根）
+; AppId 从 WinToolbox 时代沿用至今，改名不影响老安装的升级识别（Inno 靠它认同一个应用）。
 
 #define MyAppName "WildCode 系统优化工具"
-#define MyAppShort "WinToolbox"
-#define MyAppExeName "WinToolbox.exe"
+#define MyAppShort "WildCodeToolbox"
+#define MyAppExeName "WildCodeToolbox.exe"
 #define MyPublisher "WildCode"
 #define MyAppId "8F3C2B7A-4E1D-4C5B-9A20-6D7E1F0C3B55"
 
@@ -12,7 +13,7 @@
   #define MyAppVersion "0.0.0.0"
 #endif
 #ifndef MyAppDir
-  #define MyAppDir "..\..\dist\WinToolbox"
+  #define MyAppDir "..\..\dist\WildCodeToolbox"
 #endif
 #ifndef MySourceRoot
   #define MySourceRoot "..\.."
@@ -30,7 +31,7 @@ DefaultGroupName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 OutputDir={#MySourceRoot}\dist
-OutputBaseFilename=WinToolbox-Setup-{#MyAppVersion}
+OutputBaseFilename=WildCodeToolbox-Setup-{#MyAppVersion}
 SetupIconFile={#MySourceRoot}\assets\app.ico
 Compression=lzma2/max
 SolidCompression=yes
@@ -57,6 +58,13 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#MyAppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; 升级时不删旧文件：Inno 只装新清单，改名前的 WinToolbox.exe 和旧日志会一直躺在目录里。
+; 这里点名清掉，顺便扫掉 Installer 自己留下的 is-*.tmp。
+Type: files; Name: "{app}\WinToolbox.exe"
+Type: files; Name: "{app}\wintoolbox.log"
+Type: files; Name: "{app}\is-*.tmp"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

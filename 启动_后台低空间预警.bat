@@ -2,8 +2,8 @@
 chcp 936 >nul
 cd /d "%~dp0"
 
-if exist "dist\WinToolbox.exe" (
-    start "" "dist\WinToolbox.exe" --app space_watch
+if exist "dist\WildCodeToolbox.exe" (
+    start "" "dist\WildCodeToolbox.exe" --app space_watch
     exit /b 0
 )
 set "PY=py -3.12"

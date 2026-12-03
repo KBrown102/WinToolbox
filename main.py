@@ -16,7 +16,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-WINDOW_TITLE = "系统优化工具"
+WINDOW_TITLE = "WildCode 系统优化工具"  # 与 modules/appinfo.py 的 APP_TITLE 保持一致
 
 # windowed 冻结模式下 sys.stdout / sys.stderr 为 None，
 # 先做流守卫并把异常写入 exe 同目录日志，方便无控制台排查。
@@ -65,7 +65,7 @@ def _guard_streams():
     if not getattr(sys, "frozen", False):
         return
     _CRASH_LOG = os.path.join(
-        os.path.dirname(os.path.abspath(sys.executable)), "wintoolbox.log"
+        os.path.dirname(os.path.abspath(sys.executable)), "wildcodetoolbox.log"
     )
     stream = _LazyLogStream(_CRASH_LOG)
     if sys.stdout is None:
@@ -126,11 +126,11 @@ def _notify_already_running(foreign: bool):
     同权限实例会被命名事件唤起；只有跨权限（普通 vs 管理员）无法唤起时
     才需要这一句提示。
     """
-    lines = ["WinToolbox 已在运行。"]
+    lines = ["%s 已在运行。" % WINDOW_TITLE]
     if foreign:
         lines.append("已有一个以不同权限（可能是管理员）运行的实例。")
     lines.append("请从任务栏或窗口里找到它。")
-    _message("WinToolbox", "\n".join(lines), 0x40)
+    _message(WINDOW_TITLE, "\n".join(lines), 0x40)
 
 
 def _parse_app_arg(argv):
@@ -173,7 +173,7 @@ def _run():
     if app_id is not None:
         # 单组件模式：一个进程只跑一个组件，自己一套单实例锁
         if not app_id.strip():
-            _message("缺少组件 id", "用法：WinToolbox.exe --app <组件 id>", 0x30)
+            _message("缺少组件 id", "用法：WildCodeToolbox.exe --app <组件 id>", 0x30)
             return 2
         from gui.single_app import run as run_single
         return run_single(app_id.strip())

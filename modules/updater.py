@@ -188,7 +188,7 @@ def check(repo=None, timeout=8):
         "has_update": is_newer(tag),
     }
     if info["has_update"] and asset is None:
-        info["error"] = "新版本里没找到安装包（要上传 WinToolbox-Setup-*.exe）"
+        info["error"] = "新版本里没找到安装包（要上传 *-Setup-*.exe）"
         info["ok"] = False
     return info
 
@@ -254,7 +254,7 @@ def download(asset, dest_dir=None, progress=None, cancel=None, timeout=30):
         return False, "", "没有可下载的安装包"
     dest_dir = dest_dir or download_dir()
     os.makedirs(dest_dir, exist_ok=True)
-    name = os.path.basename(asset.get("name") or "WinToolbox-Setup.exe")
+    name = os.path.basename(asset.get("name") or "Setup.exe")
     target = os.path.join(dest_dir, name)
     part = target + ".part"
     total = int(asset.get("size") or 0)

@@ -9,8 +9,8 @@ if errorlevel 1 (
     exit /b 0
 )
 
-if exist "dist\WinToolbox.exe" (
-    start "" "dist\WinToolbox.exe" --app github_accel
+if exist "dist\WildCodeToolbox.exe" (
+    start "" "dist\WildCodeToolbox.exe" --app github_accel
     exit /b 0
 )
 set "PY=py -3.12"

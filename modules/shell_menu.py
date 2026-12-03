@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-"""资源管理器右键菜单：选中文件 / 文件夹后「用 WinToolbox 粉碎」。
+"""资源管理器右键菜单：选中文件 / 文件夹后「用 WildCode 粉碎」。
 
 只写 HKCU（当前用户），不需要管理员，也不改系统全局设置。
 组件中心那开关控制的就是这里的两条 verb：关掉就删干净，不留残留。
+
+v3.4.1 起菜单文字改成「用 WildCode 粉碎」，注册表键名仍然是 WinToolboxShred：
+键名是卸载脚本与 iss 里的 uninsdeletekey 对得上的，改键名会让老机器上留一条删不掉的菜单项。
 """
 
 import os
@@ -11,7 +14,7 @@ import winreg
 
 FILE_KEY = r"Software\Classes\*\shell\WinToolboxShred"
 FOLDER_KEY = r"Software\Classes\Directory\shell\WinToolboxShred"
-VERB_LABEL = "用 WinToolbox 粉碎"
+VERB_LABEL = "用 WildCode 粉碎"
 VERB_HINT = "用随机数据覆写后删除，不可恢复"
 
 

@@ -2,12 +2,15 @@
 """一键打包。
 
 两种产物：
-    --mode portable   dist\\WinToolbox.exe                单文件便携版（发给别人直接跑）
-    --mode onedir     dist\\WinToolbox\\WinToolbox.exe    目录版（安装包的原料，启动快，不怕清理临时目录）
+    --mode portable   dist\\WildCodeToolbox.exe                单文件便携版（发给别人直接跑）
+    --mode onedir     dist\\WildCodeToolbox\\WildCodeToolbox.exe  目录版（安装包的原料，启动快，不怕清理临时目录）
     --mode both       两种都打（默认）
 
 为什么要 onedir：单文件包每次启动都解压到 %TEMP%\\_MEIxxxx，清理软件扫垃圾时会把正在用的
 目录一起删；目录版没有这个临时目录，安装包就用它做原料。
+
+v3.4.1 起 exe 名从 WinToolbox 改成 WildCodeToolbox（产品名早就是「WildCode 系统优化工具」，
+只留文件名没改）。Inno 的 AppId 没动，老安装升级时认得是同一个应用。
 
 plugins/ 是数据打包，插件里的 import 静态分析扫不到，所以 modules/、gui/ 下所有模块都
 显式补 --hidden-import（v2.8.1 就栽在这上面：modules.space_monitor 没进包）。
@@ -39,7 +42,7 @@ def base_args():
     return [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--windowed",
-        "--name", "WinToolbox",
+        "--name", "WildCodeToolbox",
         "--icon", os.path.join(ROOT, "assets", "app.ico"),
         "--version-file", os.path.join(ROOT, "tools", "version_info.txt"),
         "--add-data", "%s;assets" % os.path.join(ROOT, "assets"),
@@ -85,8 +88,8 @@ def build(mode):
     if code != 0:
         print("[失败] %s 打包退出码 %d" % (mode, code))
         return code
-    target = (os.path.join(ROOT, "dist", "WinToolbox.exe") if mode == "portable"
-              else os.path.join(ROOT, "dist", "WinToolbox", "WinToolbox.exe"))
+    target = (os.path.join(ROOT, "dist", "WildCodeToolbox.exe") if mode == "portable"
+              else os.path.join(ROOT, "dist", "WildCodeToolbox", "WildCodeToolbox.exe"))
     if not os.path.isfile(target):
         print("[失败] 没找到产物：%s" % target)
         return 1

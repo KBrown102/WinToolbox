@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""单组件独立窗口：`WinToolbox.exe --app <组件 id>`。
+"""单组件独立窗口：`WildCodeToolbox.exe --app <组件 id>`。
 
 同一个 exe 跑一种角色：只加载这一个组件的后台对象，窗口里只放这一个组件的
 配置界面（界面来自 manifest 声明的 ui 模块，与组件中心里那份是同一份代码）。
@@ -46,7 +46,7 @@ class SingleApp:
         self._after_jobs = []
 
         width, height = SIZES.get(plugin.detail, SIZES["generic"])
-        root.title("%s · WinToolbox" % plugin.name)
+        root.title("%s · WildCode 系统优化工具" % plugin.name)
         root.geometry("%dx%d" % (width, height))
         root.minsize(min(width, 520), min(height, 380))
 
@@ -107,7 +107,7 @@ class SingleApp:
             bg=C.HEADER, fg=C.TEXT, font=theme.font(11, True),
         ).pack(side="left", padx=theme.px(10))
         tk.Label(
-            self.header, text="独立组件 · WinToolbox",
+            self.header, text="独立组件 · WildCode 系统优化工具",
             bg=C.HEADER, fg=C.TEXT_MUTED, font=theme.font(8),
         ).pack(side="left")
         self.controls = WindowControls(

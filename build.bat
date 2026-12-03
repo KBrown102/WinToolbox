@@ -3,7 +3,7 @@ chcp 936 >nul
 setlocal
 cd /d "%~dp0"
 
-rem WinToolbox 打包脚本：锁定 Python 3.12（依赖都在该解释器下验证过）
+rem WildCode 系统优化工具 打包脚本：锁定 Python 3.12（依赖都在该解释器下验证过）
 set "PY=py -3.12"
 %PY% -c "import tkinter" >nul 2>nul
 if errorlevel 1 (
@@ -60,7 +60,7 @@ if errorlevel 1 (
 )
 
 echo [2/5] 清理旧实例和旧产物 ...
-taskkill /f /im WinToolbox.exe >nul 2>nul
+taskkill /f /im WildCodeToolbox.exe >nul 2>nul
 if exist build rmdir /s /q build
 
 rem 拦外部 PYTHONPATH，避免无关包干扰 PyInstaller 的依赖分析
@@ -89,12 +89,12 @@ if errorlevel 1 (
     echo        winget install --id JRSoftware.InnoSetup -e
     echo        便携版与目录版已经打好，上面两个 exe 可直接用
 ) else (
-    echo [完成] 安装包在 dist 目录，名字是 WinToolbox-Setup-版本号.exe
+    echo [完成] 安装包在 dist 目录，名字是 WildCodeToolbox-Setup-版本号.exe
 )
 
 echo [5/5] 打包结束
-echo   便携版：dist\WinToolbox.exe
-echo   目录版：dist\WinToolbox\WinToolbox.exe
-echo   配置与插件缓存：%%APPDATA%%\WinToolbox
+echo   便携版：dist\WildCodeToolbox.exe
+echo   目录版：dist\WildCodeToolbox\WildCodeToolbox.exe
+echo   配置与插件缓存：%%APPDATA%%\WildCodeToolbox
 pause
 endlocal

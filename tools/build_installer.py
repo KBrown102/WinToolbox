@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """把目录版打成正式安装包（Inno Setup）。
 
-前置：先 `python tools\\build_exe.py --mode onedir` 产出 dist\\WinToolbox\\
+前置：先 `python tools\\build_exe.py --mode onedir` 产出 dist\\WildCodeToolbox\\
     python tools\\build_installer.py
 
-产物：dist\\WinToolbox-Setup-<版本>.exe（默认装到 Program Files，带开始菜单、
-可选桌面图标、控制面板卸载项；用户配置在 %APPDATA%\\WinToolbox，卸载不删）。
+产物：dist\\WildCodeToolbox-Setup-<版本>.exe（默认装到 Program Files，带开始菜单、
+可选桌面图标、控制面板卸载项；用户配置在 %APPDATA%\\WildCodeToolbox，卸载不删）。
 
 需要 Inno Setup 6 的 ISCC.exe：脚本会依次找
     %INNO_SETUP_ISCC%
@@ -24,8 +24,8 @@ sys.path.insert(0, ROOT)
 
 from modules import appinfo  # noqa: E402
 
-SCRIPT = os.path.join(ROOT, "tools", "installer", "WinToolbox.iss")
-ONEDIR_EXE = os.path.join(ROOT, "dist", "WinToolbox", "WinToolbox.exe")
+SCRIPT = os.path.join(ROOT, "tools", "installer", "WildCodeToolbox.iss")
+ONEDIR_EXE = os.path.join(ROOT, "dist", "WildCodeToolbox", "WildCodeToolbox.exe")
 
 
 def find_iscc():
@@ -63,7 +63,7 @@ def main():
     command = [
         iscc,
         "/DMyAppVersion=%s" % version,
-        "/DMyAppDir=%s" % os.path.join(ROOT, "dist", "WinToolbox"),
+        "/DMyAppDir=%s" % os.path.join(ROOT, "dist", "WildCodeToolbox"),
         "/DMySourceRoot=%s" % ROOT,
         SCRIPT,
     ]
@@ -73,7 +73,7 @@ def main():
         print("打包安装包失败，退出码 %d" % code)
         return code
 
-    target = os.path.join(ROOT, "dist", "WinToolbox-Setup-%s.exe" % version)
+    target = os.path.join(ROOT, "dist", "WildCodeToolbox-Setup-%s.exe" % version)
     if not os.path.isfile(target):
         print("没找到安装包：%s" % target)
         return 1

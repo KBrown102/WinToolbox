@@ -3,7 +3,7 @@
 
 插件 manifest 里写 `"ui": "gui.accel_ui"` 引用本模块。模块只依赖 PageContext
 提供的能力（配置读写、后台对象、状态栏、页面变量），因此同一份界面既能挂在
-组件中心，也能挂在 `WinToolbox.exe --app github_accel` 的独立窗口里。
+组件中心，也能挂在 `WildCodeToolbox.exe --app github_accel` 的独立窗口里。
 """
 
 import tkinter as tk
