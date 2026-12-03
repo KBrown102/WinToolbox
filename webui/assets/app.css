@@ -60,6 +60,54 @@ html, body {
   filter: brightness(.88) saturate(.92);
 }
 
+/* 视频背景：object-fit 决定铺满还是留黑边，不吃鼠标 */
+#photo-video {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #06080a;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  filter: brightness(.88) saturate(.92);
+}
+#photo-video.fit-cover   { object-fit: cover; }
+#photo-video.fit-contain { object-fit: contain; }
+
+/* 视频背景时右下角的小控件：平时半透明，鼠标压上去才清楚 */
+.bgbar {
+  position: fixed;
+  right: 14px;
+  bottom: 76px;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 11px;
+  background: rgba(13, 17, 20, .72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 20px rgba(0, 0, 0, .38);
+  backdrop-filter: blur(14px);
+  opacity: .38;
+  transition: opacity .18s ease;
+}
+.bgbar:hover, .bgbar.on { opacity: 1; }
+.bgbar button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .10);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.bgbar button:hover { background: rgba(255, 255, 255, .18); color: var(--ink-1); }
+.bgbar input[type="range"] { width: 76px; height: 14px; }
+
 #scrim {
   position: fixed;
   inset: 0;
@@ -398,6 +446,9 @@ html, body {
 .page-body > .split { flex: 1 1 auto; }
 /* 设置页两列 grid，列内容不许撑破容器 */
 #page-settings .page-body > .panel { min-width: 0; overflow: hidden; }
+/* 设置页两行 panel 各按内容撑高。默认 auto 行会在固定高度里被均分，
+   上排内容一多就顶到下排身上，两排文字叠成一团 */
+#page-settings .page-body { grid-auto-rows: max-content; }
 .page[hidden] { display: none; }
 select.input { appearance: none; cursor: pointer; }
 input[type="range"] { accent-color: var(--accent); }
@@ -508,6 +559,56 @@ input[type="range"] { accent-color: var(--accent); }
 }
 .scan-bar.done .scan-fill { background: #7cc49a; }
 .scan-text { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+
+/* 清理过程与结果：盖住整页，照着管理软件"正在优化"那一屏的层次做 */
+.ovl {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 8, 10, .66);
+  backdrop-filter: blur(9px);
+}
+.ovl-box {
+  width: min(700px, 92%);
+  max-height: 88%;
+  overflow: auto;
+  padding: 26px 28px 20px;
+  border-radius: 18px;
+  background: rgba(15, 19, 23, .94);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), 0 26px 60px rgba(0, 0, 0, .5);
+}
+.ovl-box h2 { margin: 0 0 14px; font-size: 19px; font-weight: 600; }
+.ovl-sub { margin: 9px 0 0; font-size: 12px; color: var(--ink-3); }
+.bigbar { height: 7px; border-radius: 5px; background: rgba(255, 255, 255, .10); overflow: hidden; }
+.bigbar i { display: block; height: 100%; width: 0; border-radius: 5px; background: var(--accent); transition: width .2s linear; }
+.bigbar.done i { background: #7cc49a; }
+.ovl-list { margin-top: 16px; display: flex; flex-direction: column; }
+.ovl-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 2px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  border-top: 1px solid rgba(255, 255, 255, .05);
+}
+.ovl-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovl-item .tail { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+/* 卡片数不定：一类时占满一行，多类时自动排三列 */
+.ovl-cards { margin-top: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.ovl-card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+.ovl-card .t { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+.ovl-card .v { margin-top: 7px; font-size: 17px; font-weight: 600; }
+.ovl-card .u { margin-top: 3px; font-size: 11.5px; color: var(--ink-3); }
+.ovl-foot { margin-top: 22px; display: flex; justify-content: flex-end; gap: 10px; }
 
 /* 状态点与转圈：橙=有得清，绿=干净，红=读不了 */
 .dot {

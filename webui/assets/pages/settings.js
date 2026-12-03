@@ -20,18 +20,35 @@
   let polling = null;
   let downloaded = '';
   let lastVersion = '';
+  let bgKind = '';
 
   function isPageBg(path) {
     return /\.html?$/i.test(String(path || '').split('?')[0].toLowerCase());
   }
 
-  function renderFit(current, disabled) {
+  function isVideoBg(path) {
+    return /\.(mp4|webm)$/i.test(String(path || '').split('?')[0].toLowerCase());
+  }
+
+  function kindOf(path) {
+    if (isPageBg(path)) return 'page';
+    if (isVideoBg(path)) return 'video';
+    return path ? 'image' : '';
+  }
+
+  function renderFit(current, kind) {
     const box = $('#set-fit');
+    const pageMode = kind === 'page';
+    const video = kind === 'video';
     box.innerHTML = FITS.map(([id, label, hint]) => {
       const on = id === current;
-      return `<button class="btn sm${on ? '' : ' ghost'}" data-fit="${id}" title="${hint}"
-        ${disabled ? 'disabled' : ''}>${label}</button>`;
-    }).join('') + (disabled ? '<span class="note">HTML 背景按页面自己铺满，这几档只对图片生效</span>' : '');
+      const off = pageMode || (video && (id === 'tile' || id === 'center'));
+      const tip = video && (id === 'tile' || id === 'center') ? '视频不适用这一档' : hint;
+      return `<button class="btn sm${on ? '' : ' ghost'}" data-fit="${id}" title="${tip}"
+        ${off ? 'disabled' : ''}>${label}</button>`;
+    }).join('') + (pageMode
+      ? '<span class="note">HTML 背景按页面自己铺满，这几档只对图片生效</span>'
+      : video ? '<span class="note">视频只有「铺满」「完整」两档</span>' : '');
     box.querySelectorAll('[data-fit]').forEach(node => {
       node.addEventListener('click', () => pickFit(node.dataset.fit));
     });
@@ -44,7 +61,9 @@
       conf.bgFit = fit;
       $('#photo').classList.remove('fit-cover', 'fit-contain', 'fit-tile', 'fit-center');
       $('#photo').classList.add('fit-' + fit);
-      renderFit(fit, false);
+      $('#photo-video').classList.remove('fit-cover', 'fit-contain');
+      $('#photo-video').classList.add(fit === 'contain' ? 'fit-contain' : 'fit-cover');
+      renderFit(fit, bgKind);
       toast('背景改为「' + (FITS.find(item => item[0] === fit) || [, fit])[1] + '」');
     } catch (err) { toast(String(err.message || err), true); }
   }
@@ -99,8 +118,15 @@
     $('#set-dim').value = data.bgDim;
     $('#set-dim-val').textContent = data.bgDim + '%';
     document.documentElement.style.setProperty('--dim', (data.bgDim / 100).toFixed(2));
-    refreshPhoto(data.bgUrl, data.bgFit);
-    renderFit(data.bgFit || 'cover', isPageBg(data.bgImage || data.bgUrl));
+    bgKind = data.bgKind || kindOf(data.bgImage);
+    refreshPhoto(data.bgUrl, data.bgFit, {
+      muted: data.bgMuted === undefined ? true : !!data.bgMuted,
+      volume: data.bgVolume === undefined ? 40 : Number(data.bgVolume),
+      paused: !!data.bgPaused,
+    });
+    renderFit(data.bgFit || 'cover', bgKind);
+    $('#set-video-row').hidden = bgKind !== 'video';
+    renderVideoRow(window.WT.video ? window.WT.video.state() : null);
 
     $('#set-version').textContent = `v${data.version} · ${data.portable ? '便携版' : '安装版'}`;
     $('#set-cur-version').textContent = `${data.version} · ${data.portable ? '便携版' : '安装版'} · 更新源 ${data.updateRepo || '（空）'}`;
@@ -151,8 +177,31 @@
     }
   }
 
-  function refreshPhoto(url, fit) {
-    window.WT.applyBackground(url, fit || (conf && conf.bgFit));
+  function refreshPhoto(url, fit, media) {
+    window.WT.applyBackground(url, fit || (conf && conf.bgFit), media);
+  }
+
+  function renderVideoRow(prefs) {
+    const row = $('#set-video-row');
+    if (!row || row.hidden) return;
+    const state = prefs || (window.WT.video && window.WT.video.state()) || { muted: true, volume: 40, paused: false };
+    $('#set-vid-play').textContent = state.paused ? '播放' : '暂停';
+    $('#set-vid-mute').textContent = state.muted ? '取消静音' : '静音';
+    $('#set-vid-vol').value = state.volume;
+    $('#set-vid-vol-val').textContent = state.volume + '%';
+  }
+
+  function bindVideoRow() {
+    const api = window.WT.video;
+    if (!api) return;
+    $('#set-vid-play').addEventListener('click', () => api.set({ paused: !api.state().paused }));
+    $('#set-vid-mute').addEventListener('click', () => api.set({ muted: !api.state().muted }));
+    $('#set-vid-vol').addEventListener('input', event => {
+      const volume = Number(event.target.value);
+      api.set({ volume });
+      $('#set-vid-vol-val').textContent = volume + '%';
+    });
+    api.on((prefs, shown) => { if (shown) renderVideoRow(prefs); });
   }
 
   async function pickBackground() {
@@ -160,12 +209,17 @@
       const result = await rpc('bg_pick');
       if (!result.ok) { toast(result.reason || '选择失败', true); return; }
       if (!result.path) return;
-      const isPage = isPageBg(result.path);
+      bgKind = kindOf(result.path);
       $('#set-bg-path').textContent = result.path;
       conf.bgImage = result.path;
-      refreshPhoto(result.bgUrl, conf.bgFit);
-      renderFit(conf.bgFit || 'cover', isPage);
-      toast(isPage ? '背景页面已换上（页面里的脚本在沙箱里跑，碰不到配置）' : '背景图已换');
+      $('#set-video-row').hidden = bgKind !== 'video';
+      refreshPhoto(result.bgUrl, conf.bgFit,
+                   bgKind === 'video' ? window.WT.video.state() : null);
+      renderFit(conf.bgFit || 'cover', bgKind);
+      renderVideoRow(window.WT.video.state());
+      toast(bgKind === 'page' ? '背景页面已换上（页面里的脚本在沙箱里跑，碰不到配置）'
+            : bgKind === 'video' ? '背景视频已换上（默认静音，右下角小条能调）'
+            : '背景图已换');
     } catch (err) { toast(String(err.message || err), true); }
   }
 
@@ -173,10 +227,12 @@
     try {
       const result = await rpc('bg_clear');
       if (!result.ok) { toast('清除失败', true); return; }
+      bgKind = '';
       $('#set-bg-path').textContent = '未设置（用深色底）';
+      $('#set-video-row').hidden = true;
       conf.bgImage = '';
       refreshPhoto('', conf.bgFit);
-      renderFit(conf.bgFit || 'cover', false);
+      renderFit(conf.bgFit || 'cover', '');
       toast('背景已清除');
     } catch (err) { toast(String(err.message || err), true); }
   }
@@ -212,6 +268,7 @@
 
     $('#set-bg-pick').addEventListener('click', pickBackground);
     $('#set-bg-clear').addEventListener('click', clearBackground);
+    bindVideoRow();
   }
 
   function bindUpdate() {

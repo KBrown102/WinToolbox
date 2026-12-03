@@ -267,6 +267,90 @@
 
   /* ---------------------------------------------------------------- 清理 */
 
+  let cleaning = false;
+  let cleanTimer = null;
+
+  function showOverlay(run) {
+    $('#disk-overlay').hidden = false;
+    $('#disk-run').hidden = !run;
+    $('#disk-done').hidden = run;
+  }
+
+  function paintRun(state) {
+    const total = state.filesTotal || 0;
+    const done = state.filesDone || 0;
+    const ratio = total ? Math.round(done / total * 100)
+      : Math.round((state.done || 0) / (state.total || 1) * 100);
+    $('#disk-run-fill').style.width = Math.min(100, ratio) + '%';
+    $('#disk-run-sub').textContent =
+      `已清理 ${state.done}/${state.total} 项 · ${done} 个文件 · 释放 ${fmtBytes(state.freed || 0)} · ${state.elapsed || 0}s`;
+    $('#disk-run-list').innerHTML = (state.items || []).map(item => {
+      let icon = '<span class="dot"></span>';
+      let tail = '排队中';
+      if (item.status === 'cleaning') {
+        icon = '<span class="spin"></span>';
+        tail = item.total ? `${item.done}/${item.total} 个文件` : '正在统计 …';
+      } else if (item.status === 'done') {
+        icon = '<span class="dot ok"></span>';
+        tail = `删除 ${item.deleted} 个 · 释放 ${fmtBytes(item.freed || 0)}` +
+          (item.failed ? ` · 跳过 ${item.failed}` : '');
+      } else if (item.status === 'cancel') {
+        icon = '<span class="dot warn"></span>';
+        tail = `已取消（删了 ${item.deleted} 个）`;
+      } else if (item.status === 'error') {
+        icon = '<span class="dot bad"></span>';
+        tail = '读不了：' + (item.error || '');
+      }
+      return `<div class="ovl-item">${icon}<span class="nm">${esc(item.name)}</span>
+        <span class="tail">${esc(tail)}</span></div>`;
+    }).join('');
+  }
+
+  function paintDone(state) {
+    showOverlay(false);
+    const okItems = (state.items || []).filter(item => item.status === 'done' && item.deleted > 0);
+    $('#disk-done-title').textContent = state.cancelled
+      ? `已取消，删掉 ${state.deleted} 个文件`
+      : `完成 ${okItems.length} 项清理，释放 ${fmtBytes(state.freed || 0)}`;
+    $('#disk-done-sub').textContent = state.cancelled
+      ? `已处理 ${state.filesDone || 0} / 共 ${state.filesTotal || 0} 个文件 · 用时 ${state.elapsed || 0} 秒`
+      : `共处理 ${(state.deleted || 0) + (state.failed || 0)} 个文件 · 跳过 ${state.failed || 0} 个 · 用时 ${state.elapsed || 0} 秒`;
+
+    const blank = () => ({ clean: 0, cancel: 0, files: 0, freed: 0, skipped: 0 });
+    const byCat = new Map();
+    CATEGORIES.forEach(name => byCat.set(name, blank()));
+    (state.items || []).forEach(item => {
+      const key = item.category || '临时文件';
+      if (!byCat.has(key)) byCat.set(key, blank());
+      const cell = byCat.get(key);
+      if (item.status === 'done' && item.deleted > 0) cell.clean += 1;
+      if (item.status === 'cancel' && item.deleted > 0) cell.cancel += 1;
+      cell.files += item.deleted || 0;
+      cell.freed += item.freed || 0;
+      cell.skipped += item.failed || 0;
+    });
+    const cards = [...byCat.entries()].filter(([, cell]) => cell.files || cell.clean || cell.cancel || cell.skipped);
+    $('#disk-done-cards').innerHTML = (cards.length ? cards : [['临时文件', blank()]])
+      .map(([name, cell]) => {
+        const parts = [];
+        if (cell.clean) parts.push(`清理 ${cell.clean} 项`);
+        if (cell.cancel) parts.push(`中断 ${cell.cancel} 项`);
+        parts.push(`释放 ${fmtBytes(cell.freed)}`);
+        if (cell.skipped) parts.push(`跳过 ${cell.skipped}`);
+        return `
+      <div class="ovl-card">
+        <div class="t"><span class="dot ${cell.files ? 'warn' : 'ok'}"></span>${esc(name)}</div>
+        <div class="v">${cell.files} 个文件</div>
+        <div class="u">${esc(parts.join(' · '))}</div>
+      </div>`;
+      }).join('');
+    $('#disk-done-note').textContent = state.cancelled
+      ? '清理已中断，删掉的文件不会回来；剩下的下次再清。'
+      : (state.failed
+        ? `有 ${state.failed || 0} 个文件正被程序占用，跳过了。关掉相关程序再扫一遍就能清掉。`
+        : '没有跳过的文件。');
+  }
+
   async function clean() {
     const checked = rows.filter(row => row.checked);
     if (!checked.length) {
@@ -284,26 +368,50 @@
       danger: true,
     });
     if (!ok) return;
+
+    cleaning = true;
     $('#disk-clean').disabled = true;
     $('#status-text').textContent = '正在清理 …';
+    $('#disk-run-title').textContent = '正在清理，请稍候…';
+    $('#disk-run-sub').textContent = '正在清理…';
+    $('#disk-run-list').innerHTML = '';
+    $('#disk-run-fill').style.width = '0%';
+    $('#disk-run-cancel').disabled = false;
+    showOverlay(true);
+    pushLog('开始清理 …');
     try {
-      const result = await rpc('disk_clean', checked.map(row => row.path));
-      if (result.error) { pushLog(result.error); toast(result.error, true); return; }
-      result.results.forEach(item => {
-        pushLog(`${item.name}：删除 ${item.deleted} 个，跳过 ${item.failed} 个，释放 ${fmtBytes(item.freed)}`);
-        (item.errors || []).forEach(text => pushLog('    跳过：' + text));
-      });
-      pushLog(`合计：删除 ${result.deleted} 个文件，跳过 ${result.failed} 个，释放 ${fmtBytes(result.freed)}`);
-      $('#status-text').textContent = '垃圾清理完成';
-      toast(`释放 ${fmtBytes(result.freed)}`);
-      rows.forEach(row => { row.checked = false; row.touched = false; });
-      await startScan();
+      const first = await rpc('disk_clean_start', checked.map(row => row.path));
+      paintRun(first);
+      cleanTick();
     } catch (err) {
+      cleaning = false;
+      hideOverlay();
+      $('#disk-clean').disabled = false;
       pushLog('清理失败：' + (err.message || err));
       toast('清理失败', true);
-    } finally {
-      $('#disk-clean').disabled = false;
     }
+  }
+
+  function cleanTick() {
+    if (!cleaning) return;
+    cleanTimer = setTimeout(async () => {
+      if (!cleaning) return;
+      try {
+        const state = await rpc('disk_clean_state');
+        paintRun(state);
+        if (state.running) { cleanTick(); return; }
+        cleaning = false;
+        $('#disk-clean').disabled = false;
+        paintDone(state);
+        $('#status-text').textContent = '垃圾清理完成';
+        pushLog(`清理完成：删除 ${state.deleted} 个文件，跳过 ${state.failed} 个，释放 ${fmtBytes(state.freed)}。`);
+      } catch (err) {
+        cleaning = false;
+        hideOverlay();
+        $('#disk-clean').disabled = false;
+        pushLog('读清理进度失败：' + (err.message || err));
+      }
+    }, 300);
   }
 
   /* ---------------------------------------------------------------- 交互 */
@@ -311,6 +419,16 @@
   function mount() {
     $('#disk-scan').addEventListener('click', () => { startScan(); });
     $('#disk-clean').addEventListener('click', clean);
+    $('#disk-run-cancel').addEventListener('click', async () => {
+      $('#disk-run-cancel').disabled = true;
+      $('#disk-run-title').textContent = '正在收尾 …';
+      try { await rpc('disk_clean_cancel'); } catch (_) {}
+    });
+    $('#disk-done-ok').addEventListener('click', () => {
+      $('#disk-overlay').hidden = true;
+      rows.forEach(row => { row.checked = false; row.touched = false; });
+      startScan();
+    });
     $('#disk-all').addEventListener('click', () => {
       rows.forEach(row => { if (row.status === 'done' && row.size > 0) { row.checked = true; row.touched = true; } });
       signature = '';

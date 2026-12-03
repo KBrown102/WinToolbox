@@ -12,6 +12,7 @@ ERROR_ACCESS_DENIED（而不是 ERROR_ALREADY_EXISTS）。
 """
 
 import ctypes
+import os
 import threading
 import time
 from ctypes import wintypes
@@ -42,7 +43,9 @@ _kernel32.CloseHandle.restype = wintypes.BOOL
 class SingleInstance:
     """命名互斥体 + 命名事件实现的单实例守卫。"""
 
-    def __init__(self, app_id="WinToolbox"):
+    def __init__(self, app_id=None):
+        # WT_INSTANCE 只用于调试：起第二个窗口验证界面时，别去抢正式那份的互斥体
+        app_id = app_id or os.environ.get("WT_INSTANCE") or "WinToolbox"
         self._mutex_name = "Local\\%s.SingleInstance.Mutex" % app_id
         self._event_name = "Local\\%s.SingleInstance.Activate" % app_id
         self._mutex = None

@@ -1169,6 +1169,144 @@ center 只在正中一块，正好被组件卡片盖住。
 <https://github.com/KBrown102/WinToolbox/releases/tag/v3.3.0.0>，上传的是安装包与便携版，
 GitHub 回读的 sha256 与本地一致。
 
+## 8.15 视频背景带播放控制、清理过程页（v3.4）
+
+### 背景放 mp4 / webm：不转码、不落地、走后端流
+
+`BG_EXTS` 之外加了一组 `BG_VIDEO_EXTS = ("mp4", "webm")`。视频不复制、不转码：
+
+- `bg_url()` 视频分支返回 `_bg.mp4?v=<源文件 mtime>`，只借文件名里的扩展名告诉后端去读源文件。
+  每次启动重写一份几 MB 的视频既慢又白占盘。
+- `ensure_background()` 里的缓存戳判定改成 `cached == stamp and (is_video or _bg_current())`。
+  视频不做 `_bg_current()` 比对，否则 `_bg.mp4` 这个文件根本不存在，每次启动都当缓存失效重跑一遍。
+  视频只做一件事：`open(source, "rb").read(1)` 确认读得到，读不到就退回无背景。
+- `do_GET` 里 `_bg.mp4` / `_bg.webm` 走新加的 `_send_video()`：流式读源文件、`Accept-Ranges: bytes`、
+  按 `bytes=` 的 Range 回 206 + `Content-Range`，越界回 416，64 KB 一块写。
+
+Range 不是可选项。Chromium 播 `<video>` 几乎全走区间请求，服务端不认 Range 就只能整段下载，
+拖动和续播都会卡住。
+
+隔离实例实测（8 秒 960×540 测试片，`testsrc2` + 440 Hz 正弦音轨，1397831 B）：
+
+| 请求 | 结果 |
+| --- | --- |
+| `GET /_bg.mp4` | 200，`Content-Type: video/mp4`，`Content-Length: 1397831`，`Accept-Ranges: bytes` |
+| `Range: bytes=0-1023` | 206，`Content-Length: 1024`，`Content-Range: bytes 0-1023/1397831` |
+| `Range: bytes=-200` | 206，`Content-Length: 200`，`Content-Range: bytes 1397631-1397830/1397831` |
+| `GET /_bg.jpg`（没设图片背景时） | 404 |
+
+### 播放控制：静音、音量、暂停存在 config 里
+
+新增三个配置键，都放在 `settings.py` 的 `app` 默认块里——`save_app()` 只写 `if key in section`
+的既有键，漏了默认值就会写不进去：
+
+| 键 | 默认 | 含义 |
+| --- | --- | --- |
+| `app.bgMuted` | `True` | 首次切到视频背景时静音起播 |
+| `app.bgVolume` | `40` | 0-100，越界由 `settings_set` 夹紧，非数字直接拒绝 |
+| `app.bgPaused` | `False` | 记住上次是放还是停 |
+
+起播顺序是有原因的：Chromium 的自动播放策略对带声音的 video 一律拦，对 muted 的放行。
+所以 `applyVideoPrefs()` 先 `muted = true` 起播，`play()` 成功后再按用户设置去掉静音；
+如果这时候 `paused` 又变成 true，说明被策略挡回来了，就退回静音继续播，并把 `bgMuted` 改回 true，
+免得界面上写着"有声"实际没声。
+
+控制入口有两个：右下角一个小浮条（只在视频背景时出现，默认 `opacity: .38`，鼠标移上去变全亮），
+和设置页里的一行「视频」控件（同样是选了视频背景才出现）。两处共用 `WT.video.set()`。
+
+浮条位置踩过一版：先放在 `bottom: 40px`，正好压在状态栏那条 `F5 刷新 · Alt+1~6 切页` 上，
+两层半透明叠在一起，字糊成一团。改成 `bottom: 76px`，落在卡片区右下角，跟状态栏分开。
+
+展示方式对视频只有「铺满」「完整」两档，平铺和居中置灰并写明原因——video 元素没有 repeat 可言。
+
+切回图片或页面背景时，`applyBackground()` 会把 video `hidden`、`pause()`、清掉 `src`，
+不让它在后台继续解码。
+
+实测（同一台机器，窗口 1164×721）：
+
+- 正常播放时连抓两帧，差 3 万级像素；点「暂停」后差 `[0, 0]`，画面完全不动；再点「继续」恢复播放。
+- 点「取消静音」后 `settings_get` 回读 `bgMuted: False`；点滑块右端，`bgVolume` 从 40 变成 92 并落盘。
+- 换成图片背景后回读：`video.hidden = true`、`paused = true`、`src = null`、浮条 `hidden = true`。
+- 空跑截图对比：视频背景有浮条，图片背景没有。
+
+### 清理也有过程页和结果页
+
+v3.3 只给扫描做了进度。清理是同步 `disk_clean`，点下去整页卡住，完事直接弹个 toast。
+v3.4 补成跟扫描同一套的做法：
+
+- `modules\disk_cleaner.py` 新增 `CleanJob`，逐项串行删（同盘多线程删只会让磁头来回跳，
+  进度也不好看），`state()` 回 `running/finished/cancelled/total/done/filesTotal/filesDone/
+  deleted/failed/freed/elapsed/items`，每 50 个文件刷一次进度。
+- `clean_target()` 多收一个 `cancel`（`threading.Event`）：收集文件列表每层目录查一次，
+  删除循环每删一个文件前查一次，中断就 `cancelled = True` 收手，已经删掉的照实记数。
+- 新 RPC `disk_clean_start` / `disk_clean_state` / `disk_clean_cancel`，同一时刻只留一个任务。
+- 前端：一个全屏覆盖层两态。进行中是「正在清理，请稍候…」+ 进度条 + `已清理 x/y 项 · n 个文件 ·
+  释放 · 秒` + 每项一行（排队灰点 / 清理中转圈加项内文件数 / 完成绿点 / 中断橙点 / 出错红点）+ 取消；
+  完成是「完成 N 项清理，释放 X」+ 按类别分组的卡片（文件数 / 清理几项 / 释放 / 跳过）+ 完成按钮。
+
+本机（隔离实例，假垃圾目录，扫描到 10724 个文件 / 27.4 MB）实测：
+
+| 场景 | 结果 |
+| --- | --- |
+| 全量清理 | 3.9 秒，删 10665 个，跳过 59 个（占用），释放 23.6 MB |
+| 中途点取消 | 1.5 秒时中断，删掉 4105 个文件 |
+| 几百个文件 | 一秒内结束，过程页一闪而过 |
+
+几百个文件时过程页确实看不到什么——这是真的快，不做假进度条拖延。上万文件时全程可见、
+进度条按文件数推进、列表里那个转圈的项右边会实时写 `4451/10724 个文件`。
+
+跳过 59 个是实测出来的真实情况：那个隔离实例的 `TEMP` 就是清理目标本身，WebView2 正占着
+里面几个临时文件，删不动就计入跳过。
+
+取消态的文案单独写过一遍。第一版取消后卡片写着「清理 0 项」、底部写着「没有跳过的文件」，
+读着像失败。现在取消时卡片写「中断 1 项」，副行写 `已处理 x / 共 y 个文件`，
+底部提示改成「清理已中断，删掉的文件不会回来；剩下的下次再清」。
+
+结果卡片原来固定三列，只有一类垃圾时左边留一大片空。改成
+`repeat(auto-fit, minmax(120px, 1fr))`：一类铺满整行，五类正好五列。
+
+### 顺带修的：设置页两排面板压在一起
+
+加「视频」这一行之后设置页露了一个 v3.3 就埋着的布局问题：`.page-body` 是固定高度的 grid，
+两排面板的行高被均分成 `226.5px`，而第一排「外观」（原来叫「配色主题」）内容实际高 302px，
+多出来的部分压到第二排「常规」身上——两排文字叠成一坨。
+
+`#page-settings .page-body` 加 `grid-auto-rows: max-content`，行高按内容走，页面整体改为滚动。
+实测两排行高变成 `302px / 269px`，「外观」下的视频行和「常规」的「开机自启」不再重叠。
+
+顺手把面板标题从「配色主题」改成「外观」：里面早就不只放配色了，还有背景、展示方式、压暗、视频。
+
+### 调试用的三个环境变量
+
+验证界面时本机常常已经开着一份 WinToolbox，单实例互斥会让第二份直接退出、
+抓到的还是旧窗口。为此加了三根调试用的环境变量，只在调试时设，正式运行不受影响：
+
+| 变量 | 作用 |
+| --- | --- |
+| `WT_INSTANCE` | 换掉单实例互斥体名字，允许并行开第二份 |
+| `WT_TITLE` | 换窗口标题，好让截图脚本按标题精确抓到自己那一份 |
+| `WT_DIAG_JS` | 页面加载 4 秒后在这份窗口里执行一段 JS，结果写到运行目录的 `_dom.txt` |
+
+`WT_DIAG_JS` 是这轮验证的主力：点勾选、点清理、点取消、读浮条文案，全在页面里直接调 DOM，
+不再靠算窗口坐标去点。配 `%TEMP%` 指向假目录、`APPDATA` 指向隔离目录，清理测试就只删自己造的文件。
+
+### 产物与发版
+
+| 产物 | 大小 | SHA-256 |
+| --- | --- | --- |
+| `dist\WinToolbox.exe`（便携版） | 39964304 B | `7efa9f3ed219b2bf26d44efc105ab9fd1d6424f3ae62200fef786cd4ebf2b07e` |
+| `dist\WinToolbox\WinToolbox.exe`（目录版） | 8815200 B | `4319f61011bc08e421b11d1de579a1b0f97c51a38b0b1d7f734d1d0c1628700b` |
+| `dist\WinToolbox-Setup-3.4.0.0.exe`（安装包） | 29507944 B | `974d2f9c4659f576329fd321fe43f4047be155fafc8d330110b3bceff8821565` |
+
+三个产物都盖了 `CN=WildCode` 自签证书 + DigiCert 时间戳，`FileVersion` 均为 `3.4.0.0`。发在
+<https://github.com/KBrown102/WinToolbox/releases/tag/v3.4.0.0>，上传的是安装包与便携版。
+
+打包版（目录版 exe）冒烟实测：`FileVersion 3.4.0.0`，`settings_get` 回 `bgKind: video` 并读到
+`bgMuted/bgVolume/bgPaused`，`GET /_bg.mp4` 200 `video/mp4` 1397831 B，`Range: bytes=0-1023` 回
+206 / `bytes 0-1023/1397831`，`bootstrap` 与 `disk_targets`（5 项）正常，
+包内 `assets/pages/disk.js` 带 `disk-done` 与 `disk_clean_cancel`、`assets/app.js` 带 `bindBgBar`。
+截图 `docs\界面审视_20261203\v34_pkg_video.png`。
+
 ## 9. 常见问题
 
 

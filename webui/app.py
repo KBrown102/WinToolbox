@@ -65,9 +65,12 @@ def _runtime_dir():
 RUNTIME_DIR = _runtime_dir()
 BG_STAMP = os.path.join(RUNTIME_DIR, "_bg.stamp")
 BG_EXTS = ("gif", "jpg", "html")                 # 落成的前端背景文件
-BG_STALE_EXTS = ("gif", "jpg", "webp", "png", "html")   # 清理时全扫，防早先版本留下的旧文件
-BG_MIME = {"gif": "image/gif", "jpg": "image/jpeg", "html": "text/html; charset=utf-8"}
+BG_STALE_EXTS = ("gif", "jpg", "webp", "png", "html", "mp4", "webm")   # 清理时全扫，防早先版本留下的旧文件
+BG_MIME = {"gif": "image/gif", "jpg": "image/jpeg", "html": "text/html; charset=utf-8",
+           "mp4": "video/mp4", "webm": "video/webm"}
 BG_PAGE_EXTS = ("html", "htm")                   # 当页面用，铺在 iframe 里
+BG_VIDEO_EXTS = ("mp4", "webm")                  # 当视频用，不复制不转码，直接读源文件
+BG_VIDEO_MIME = {"mp4": "video/mp4", "webm": "video/webm"}
 BG_FIT = ("cover", "contain", "tile", "center")  # 铺满 / 完整 / 平铺 / 居中
 BG_MAX_FRAMES = 90                              # 动图转 GIF 时最多保留的帧数
 
@@ -110,6 +113,35 @@ def _bg_page_dir():
     return folder
 
 
+def _bg_source():
+    """配置里那份背景的绝对路径（不存在就回空串）。"""
+    source = ((settings.load_config().get("app") or {}).get("bgImage") or "").strip()
+    if source and os.path.isfile(source):
+        return os.path.abspath(source)
+    return ""
+
+
+def _bg_video_source():
+    """视频背景的源文件。视频不复制：几十 MB 的文件拷一份没必要，播放直接读原位置。"""
+    source = _bg_source()
+    if source and os.path.splitext(source)[1].lower().lstrip(".") in BG_VIDEO_EXTS:
+        return source
+    return ""
+
+
+def bg_kind():
+    """背景是哪一类：image / page / video / ''（没设）。"""
+    source = _bg_source() or ((settings.load_config().get("app") or {}).get("bgImage") or "")
+    ext = os.path.splitext(source)[1].lower().lstrip(".")
+    if ext in BG_VIDEO_EXTS:
+        return "video"
+    if ext in BG_PAGE_EXTS:
+        return "page"
+    if ext:
+        return "image"
+    return ""
+
+
 def _stage_bg_page(source):
     """拷一份 HTML 到运行期目录，并在 head 里插 <base>，相对路径才会落到 /_bgasset/。"""
     with open(source, "r", encoding="utf-8-sig", errors="replace") as handle:
@@ -123,7 +155,17 @@ def _stage_bg_page(source):
 
 
 def bg_url():
-    """给前端的相对地址；带 mtime 当版本号，换图后 WebView2 不会拿旧的。"""
+    """给前端的相对地址；带 mtime 当版本号，换图后 WebView2 不会拿旧的。
+
+    视频没有落地文件，地址照样拼成 _bg.mp4 —— 后端按这个扩展名去读源文件。
+    """
+    video = _bg_video_source()
+    if video:
+        try:
+            stamp = int(os.path.getmtime(video))
+        except OSError:
+            stamp = 0
+        return "_bg.%s?v=%d" % (os.path.splitext(video)[1].lower().lstrip("."), stamp)
     path = _bg_current()
     if not path:
         return ""
@@ -180,12 +222,17 @@ def ensure_background():
         if os.path.isfile(BG_STAMP):
             with open(BG_STAMP, "r", encoding="utf-8") as handle:
                 cached = handle.read().strip()
-        if cached == stamp and _bg_current():
+        ext = os.path.splitext(source)[1].lower().lstrip(".")
+        is_video = ext in BG_VIDEO_EXTS
+        # 视频不落地文件，所以缓存命中时判 _bg_current() 会一直是空，得单独放行
+        if cached == stamp and (is_video or _bg_current()):
             return True
 
         _clear_bg_files()
-        ext = os.path.splitext(source)[1].lower().lstrip(".")
-        if ext in BG_PAGE_EXTS:
+        if is_video:
+            with open(source, "rb") as handle:     # 只验一下读得动，转码交给浏览器
+                handle.read(1)
+        elif ext in BG_PAGE_EXTS:
             _stage_bg_page(source)
         else:
             with Image.open(source) as probe:
@@ -285,6 +332,10 @@ def snapshot():
         "accent": app_conf.get("accent") or "",
         "bgDim": app_conf.get("bgDim", 30),
         "bgFit": app_conf.get("bgFit") or "cover",
+        "bgKind": bg_kind(),
+        "bgMuted": bool(app_conf.get("bgMuted", True)),
+        "bgVolume": int(app_conf.get("bgVolume", 40) or 0),
+        "bgPaused": bool(app_conf.get("bgPaused", False)),
         "bgUrl": bg_url(),
         "errors": ["%s：%s" % (pid, msg) for pid, msg in plugins_host.errors()],
     }
@@ -298,6 +349,9 @@ _ACCEL_LOCK = threading.Lock()
 # 垃圾扫描跑在后台线程里，前端轮询读数；同一时刻只留一个任务
 _DISK_JOB = None
 _DISK_JOB_LOCK = threading.Lock()
+# 清理也走后台：删除过程要能画进度、能取消
+_DISK_CLEAN = None
+_DISK_CLEAN_LOCK = threading.Lock()
 
 
 def _space_state():
@@ -756,6 +810,34 @@ class Api(object):
                          "errors": r["errors"][:5]} for r in summary["results"]],
         }
 
+    def disk_clean_start(self, paths):
+        """起一次后台清理，立即返回。前端轮询 disk_clean_state 画进度页。"""
+        global _DISK_CLEAN
+        targets = [t for t in disk_cleaner.get_targets() if t["path"] in set(paths or [])]
+        if not targets:
+            return {"running": False, "finished": True, "cancelled": False, "total": 0,
+                    "done": 0, "filesTotal": 0, "filesDone": 0, "deleted": 0, "failed": 0,
+                    "freed": 0, "elapsed": 0, "items": []}
+        with _DISK_CLEAN_LOCK:
+            if _DISK_CLEAN is not None and _DISK_CLEAN.running:
+                return _DISK_CLEAN.state()
+            _DISK_CLEAN = disk_cleaner.CleanJob(targets)
+        return _DISK_CLEAN.start()
+
+    def disk_clean_state(self):
+        job = _DISK_CLEAN
+        if job is None:
+            return {"running": False, "finished": False, "cancelled": False, "total": 0,
+                    "done": 0, "filesTotal": 0, "filesDone": 0, "deleted": 0, "failed": 0,
+                    "freed": 0, "elapsed": 0, "items": []}
+        return job.state()
+
+    def disk_clean_cancel(self):
+        job = _DISK_CLEAN
+        if job is None or not job.running:
+            return {"running": False, "cancelled": True, "finished": True}
+        return job.cancel()
+
     def open_path(self, path):
         common.open_path(path)
         return True
@@ -892,6 +974,10 @@ class Api(object):
             "bgImage": app_conf.get("bgImage") or "",
             "bgUrl": bg_url(),
             "bgFit": app_conf.get("bgFit") or "cover",
+            "bgKind": bg_kind(),
+            "bgMuted": bool(app_conf.get("bgMuted", True)),
+            "bgVolume": int(app_conf.get("bgVolume", 40) or 0),
+            "bgPaused": bool(app_conf.get("bgPaused", False)),
             "bgDim": int(app_conf.get("bgDim", 30) or 0),
             "closeAction": app_conf.get("closeAction") or "tray",
             "hideHint": bool(app_conf.get("hideHint", True)),
@@ -909,11 +995,17 @@ class Api(object):
     def settings_set(self, key, value):
         allowed = {"theme", "accent", "bgImage", "bgFit", "bgDim", "closeAction",
                    "hideHint", "trayMetrics", "cacheDir",
+                   "bgMuted", "bgVolume", "bgPaused",
                    "updateAuto", "updateInterval"}
         if key not in allowed:
             return {"ok": False, "reason": "不认识的设置项：%s" % key}
         if key == "bgFit" and str(value) not in BG_FIT:
             return {"ok": False, "reason": "展示方式只有 cover / contain / tile / center"}
+        if key == "bgVolume":
+            try:
+                value = max(0, min(100, int(value)))
+            except (TypeError, ValueError):
+                return {"ok": False, "reason": "音量要是 0-100 的整数"}
         if key == "bgDim":
             try:
                 value = max(0, min(100, int(value)))
@@ -932,12 +1024,13 @@ class Api(object):
         return {"ok": bool(ok), "reason": "" if ok else "无法写入配置文件"}
 
     def bg_pick(self):
-        """弹系统文件选择框挑背景，返回新路径（取消返回空串）。图片、动图、html 页面都行。"""
+        """弹系统文件选择框挑背景，返回新路径（取消返回空串）。图片、动图、html 页面、视频都行。"""
         try:
             picked = self.window.create_file_dialog(
                 webview.OPEN_DIALOG, allow_multiple=False,
-                file_types=("背景 (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.html;*.htm)",
+                file_types=("背景 (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.html;*.htm;*.mp4;*.webm)",
                             "图片 (*.jpg;*.jpeg;*.png;*.webp;*.gif)",
+                            "视频 (*.mp4;*.webm)",
                             "HTML 页面 (*.html;*.htm)", "所有文件 (*.*)"))
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "path": "", "reason": "%s: %s" % (type(exc).__name__, exc)}
@@ -945,7 +1038,8 @@ class Api(object):
         if not path:
             return {"ok": True, "path": ""}
         ext = os.path.splitext(path)[1].lower().lstrip(".")
-        if ext not in ("jpg", "jpeg", "png", "webp", "gif") and ext not in BG_PAGE_EXTS:
+        if ext not in ("jpg", "jpeg", "png", "webp", "gif") and \
+                ext not in BG_PAGE_EXTS and ext not in BG_VIDEO_EXTS:
             return {"ok": False, "path": "", "reason": "这个扩展名用不了：.%s" % ext}
         if not settings.save_app(bgImage=path):
             return {"ok": False, "path": "", "reason": "配置写不进去"}
@@ -1290,6 +1384,7 @@ RPC_METHODS = {
     "plugin_detail", "plugin_save", "plugin_action",
     "memory_status", "memory_clean", "memory_purge", "memory_flush",
     "disk_targets", "disk_scan", "disk_scan_start", "disk_scan_state", "disk_clean",
+    "disk_clean_start", "disk_clean_state", "disk_clean_cancel",
     "open_path", "open_folder",
     "process_list", "process_detail", "process_kill", "process_suspend", "process_resume",
     "apps_list", "app_action", "app_command",
@@ -1316,10 +1411,13 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        # 背景文件在配置目录里，不在静态目录里，单独接一下（图片、gif，或 html 页面）
+        # 背景文件在配置目录里，不在静态目录里，单独接一下（图片、gif、html 页面或视频）
         base = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
-        if base.startswith("_bg.") and base[4:] in BG_EXTS:
-            self._send_bg(base)
+        if base.startswith("_bg.") and (base[4:] in BG_EXTS or base[4:] in BG_VIDEO_EXTS):
+            if base[4:] in BG_VIDEO_EXTS:
+                self._send_video(base[4:])
+            else:
+                self._send_bg(base)
             return
         # HTML 背景里引用的 css/js/图片，从用户那个 html 所在目录读
         if self.path.split("?")[0].startswith("/_bgasset/"):
@@ -1380,6 +1478,61 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
                 os.path.getmtime(path)))
             self.end_headers()
             self.wfile.write(body)
+        except OSError:
+            pass
+
+    def _send_video(self, ext):
+        """视频背景：直接从源文件流式读，带 Range 支持。
+
+        Chromium 播本地 http 上的 mp4，不给 Range 也能从头播；但拖进度条、
+        浏览器自己续缓存都会发 Range，必须回 206，否则可能播两秒就停。
+        """
+        path = _bg_video_source()
+        if not path or ext not in BG_VIDEO_EXTS:
+            self.send_error(404)
+            return
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            self.send_error(404)
+            return
+        if size <= 0:
+            self.send_error(404)
+            return
+        ctype = BG_VIDEO_MIME.get(ext, "application/octet-stream")
+        start, end, partial = 0, size - 1, False
+        match = re.match(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if match:
+            first, last = match.group(1), match.group(2)
+            if first:
+                start = int(first)
+                end = int(last) if last else size - 1
+            elif last:
+                start = max(0, size - int(last))
+            if start >= size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.end_headers()
+                return
+            end = min(end, size - 1)
+            partial = True
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(start)
+                remain = end - start + 1
+                self.send_response(206 if partial else 200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(remain))
+                if partial:
+                    self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+                self.end_headers()
+                while remain > 0:
+                    chunk = handle.read(min(65536, remain))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remain -= len(chunk)
         except OSError:
             pass
 
@@ -1554,7 +1707,7 @@ def main():
     start_page = (os.environ.get("WT_PAGE") or "").strip()
     page_url = base + "/index.html" + ("?page=" + start_page if start_page else "")
     window = webview.create_window(
-        "系统优化工具",
+        os.environ.get("WT_TITLE") or WINDOW_TITLE,
         url=page_url,
         width=1180,
         height=760,
@@ -1596,7 +1749,7 @@ def main():
         if not os.environ.get("WT_DIAG"):
             return
         time.sleep(4)
-        probe = """JSON.stringify((function(){
+        probe = os.environ.get("WT_DIAG_JS") or """JSON.stringify((function(){
             var p = document.querySelector('#photo');
             var r = p ? p.getBoundingClientRect() : null;
             return {

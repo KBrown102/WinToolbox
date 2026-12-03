@@ -24,7 +24,14 @@ window.addEventListener('error', function (event) {
 
 <div id="photo"></div>
 <iframe id="photo-html" title="背景页面" hidden sandbox="allow-scripts"></iframe>
+<video id="photo-video" title="背景视频" muted loop playsinline preload="auto" hidden></video>
 <div id="scrim"></div>
+
+<div class="bgbar" id="bgbar" hidden>
+  <button id="bgbar-play" title="暂停 / 继续">暂停</button>
+  <button id="bgbar-mute" title="静音 / 取消静音">静音</button>
+  <input type="range" id="bgbar-vol" min="0" max="100" step="1" aria-label="背景音量">
+</div>
 
 <div class="app">
   <header class="head glass" id="titlebar">
@@ -156,6 +163,28 @@ window.addEventListener('error', function (event) {
           <div class="log" id="disk-log" style="height:104px;flex:none"></div>
         </div>
       </div>
+      <div class="ovl" id="disk-overlay" hidden>
+        <div class="ovl-box">
+          <div id="disk-run">
+            <h2 id="disk-run-title">正在清理，请稍候…</h2>
+            <div class="bigbar"><i id="disk-run-fill"></i></div>
+            <p class="ovl-sub" id="disk-run-sub">正在清理…</p>
+            <div class="ovl-list" id="disk-run-list"></div>
+            <div class="ovl-foot">
+              <button class="btn ghost" id="disk-run-cancel">取消</button>
+            </div>
+          </div>
+          <div id="disk-done" hidden>
+            <h2 id="disk-done-title">清理完成</h2>
+            <p class="ovl-sub" id="disk-done-sub">—</p>
+            <div class="ovl-cards" id="disk-done-cards"></div>
+            <p class="ovl-sub" id="disk-done-note"></p>
+            <div class="ovl-foot">
+              <button class="btn primary" id="disk-done-ok">完成</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="page" id="page-process" hidden>
@@ -244,7 +273,7 @@ window.addEventListener('error', function (event) {
       </div>
       <div class="page-body" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;align-content:start">
         <div class="panel">
-          <h3>配色主题</h3>
+          <h3>外观</h3>
           <div class="row-actions" id="set-themes"></div>
           <div class="field" style="margin-top:4px">
             <span class="k">主色（强调色）</span>
@@ -265,6 +294,13 @@ window.addEventListener('error', function (event) {
             <span class="k">背景压暗</span>
             <input type="range" id="set-dim" min="0" max="100" step="1" style="flex:1">
             <span class="note" id="set-dim-val" style="width:44px;text-align:right">30%</span>
+          </div>
+          <div class="field" id="set-video-row" hidden>
+            <span class="k">视频</span>
+            <button class="btn sm ghost" id="set-vid-play">暂停</button>
+            <button class="btn sm ghost" id="set-vid-mute">静音</button>
+            <input type="range" id="set-vid-vol" min="0" max="100" step="1" style="flex:1">
+            <span class="note" id="set-vid-vol-val" style="width:44px;text-align:right">40%</span>
           </div>
         </div>
 

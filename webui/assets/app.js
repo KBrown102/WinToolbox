@@ -129,28 +129,145 @@ function applyLook(themeId, accent) {
 
 window.WT = { $, $all, esc, fmtBytes, fmtPercent, toast, rpc, confirm: confirmBox,
               menu: showMenu, THEMES, applyLook, applyBackground,
+              video: { set: setVideoPrefs, state: () => Object.assign({}, videoPrefs),
+                       on: onVideoChange },
               reloadWidgets: flag => loadWidgets(flag !== false) };
 window.PAGES = PAGES_READY;
 
 /* ------------------------------------------------------------------ 背景层 */
-/* 图片走 #photo 的 CSS 背景，html 页面塞进 iframe；两者同一时刻只显示一个。 */
-function applyBackground(url, fit) {
+/* 图片走 #photo 的 CSS 背景，html 页面塞 iframe，视频交给 <video>；三者同一时刻只显示一个。 */
+let videoPrefs = { muted: true, volume: 40, paused: false };
+const videoWatchers = [];
+
+function videoNode() { return $('#photo-video'); }
+
+function onVideoChange(fn) {
+  if (typeof fn === 'function') videoWatchers.push(fn);
+}
+
+function notifyVideo() {
+  const node = videoNode();
+  const shown = !!node && !node.hidden && !!node.getAttribute('src');
+  const bar = $('#bgbar');
+  if (bar) {
+    bar.hidden = !shown;
+    if (shown) {
+      $('#bgbar-play').textContent = videoPrefs.paused ? '播放' : '暂停';
+      $('#bgbar-mute').textContent = videoPrefs.muted ? '取消静音' : '静音';
+      $('#bgbar-vol').value = videoPrefs.volume;
+    }
+  }
+  videoWatchers.forEach(fn => { try { fn(Object.assign({}, videoPrefs), shown); } catch (_) {} });
+}
+
+/* 起播策略：先用静音起（Chromium 一定放行），起来之后再按用户上次的设置尝试出声；
+   出声被策略挡回（会自己暂停），就退回静音继续播，不在墙上挂一块黑屏。 */
+function applyVideoPrefs(prefs) {
+  const node = videoNode();
+  if (!node || !node.getAttribute('src')) return;
+  node.volume = Math.max(0, Math.min(100, Number(prefs.volume) || 0)) / 100;
+  if (prefs.paused) {
+    try { node.pause(); } catch (_) {}
+    return;
+  }
+  node.muted = true;
+  const attempt = () => {
+    let promise = null;
+    try { promise = node.play(); } catch (_) { return; }
+    if (!promise || !promise.then) return;
+    promise.then(() => {
+      if (!prefs.muted) {
+        node.muted = false;
+        if (node.paused) {          // 非静音被拦：退回静音再播
+          node.muted = true;
+          videoPrefs.muted = true;
+          try { node.play(); } catch (_) {}
+          notifyVideo();
+        }
+      }
+    }).catch(() => {});
+  };
+  attempt();
+}
+
+let videoSaveTimer = null;
+
+function setVideoPrefs(patch, persist) {
+  Object.assign(videoPrefs, patch || {});
+  applyVideoPrefs(videoPrefs);
+  notifyVideo();
+  if (persist === false) return;
+  const mapping = { muted: 'bgMuted', volume: 'bgVolume', paused: 'bgPaused' };
+  const keys = Object.keys(patch || {}).filter(key => mapping[key]);
+  if (!keys.length) return;
+  if (keys.length === 1 && keys[0] === 'volume') {   // 拖滑块别每一像素写一次盘
+    clearTimeout(videoSaveTimer);
+    videoSaveTimer = setTimeout(() => {
+      rpc('settings_set', 'bgVolume', videoPrefs.volume).catch(() => {});
+    }, 400);
+    return;
+  }
+  keys.forEach(key => rpc('settings_set', mapping[key], patch[key]).catch(() => {}));
+}
+
+function bindBgBar() {
+  $('#bgbar-play').addEventListener('click', () => {
+    setVideoPrefs({ paused: !videoPrefs.paused });
+  });
+  $('#bgbar-mute').addEventListener('click', () => {
+    setVideoPrefs({ muted: !videoPrefs.muted });
+  });
+  $('#bgbar-vol').addEventListener('input', event => {
+    $('#bgbar').classList.add('on');
+    setVideoPrefs({ volume: Number(event.target.value) });
+  });
+  $('#bgbar').addEventListener('mouseleave', () => $('#bgbar').classList.remove('on'));
+}
+
+function applyBackground(url, fit, media) {
   const photo = $('#photo');
   const frame = $('#photo-html');
+  const video = videoNode();
   const ext = String(url || '').split('?')[0].toLowerCase();
   const isPage = ext.endsWith('.html');
+  const isVideo = /\.(mp4|webm)$/.test(ext);
+  if (media && typeof media === 'object') Object.assign(videoPrefs, media);
+
+  if (isVideo) {
+    frame.hidden = true;
+    frame.removeAttribute('src');
+    photo.style.background = 'transparent';
+    photo.style.backgroundImage = '';
+    video.classList.remove('fit-cover', 'fit-contain');
+    video.classList.add(fit === 'contain' ? 'fit-contain' : 'fit-cover');
+    if (video.getAttribute('src') !== url) {
+      video.setAttribute('src', url);
+      try { video.load(); } catch (_) {}
+    }
+    video.hidden = false;
+    applyVideoPrefs(videoPrefs);
+    notifyVideo();
+    return;
+  }
+
+  if (video) {                        // 换回图片/页面时把视频停掉，别让它后台解码
+    video.hidden = true;
+    try { video.pause(); } catch (_) {}
+    video.removeAttribute('src');
+    try { video.load(); } catch (_) {}
+  }
+
   if (isPage) {
     const src = ext + '?v=' + Date.now();
     if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
     frame.hidden = false;
     photo.style.backgroundImage = '';
     photo.style.background = 'transparent';
+    notifyVideo();
     return;
   }
-  if (frame) {
-    frame.hidden = true;
-    frame.removeAttribute('src');
-  }
+  frame.hidden = true;
+  frame.removeAttribute('src');
   const mode = ['cover', 'contain', 'tile', 'center'].includes(fit) ? fit : 'cover';
   photo.classList.remove('fit-cover', 'fit-contain', 'fit-tile', 'fit-center');
   photo.classList.add('fit-' + mode);
@@ -161,6 +278,7 @@ function applyBackground(url, fit) {
     photo.style.backgroundImage = '';
     photo.style.background = 'transparent';
   }
+  notifyVideo();
 }
 
 /* ------------------------------------------------------------------ 组件中心 */
@@ -225,7 +343,11 @@ function applyTheme(data) {
   }
   const dim = Math.max(0, Math.min(100, Number(data.bgDim) || 0)) / 100;
   document.documentElement.style.setProperty('--dim', dim.toFixed(2));
-  applyBackground(data.bgUrl, data.bgFit);
+  applyBackground(data.bgUrl, data.bgFit, {
+    muted: data.bgMuted === undefined ? true : !!data.bgMuted,
+    volume: data.bgVolume === undefined ? 40 : Number(data.bgVolume),
+    paused: !!data.bgPaused,
+  });
 }
 
 async function onSwitch(event, node) {
@@ -323,6 +445,8 @@ function bindChrome() {
       if (item) switchPage(item.dataset.page);
     }
   });
+
+  bindBgBar();
 }
 
 /* 页面模块按需加载：进哪页才拉哪页的脚本，首屏只加载组件中心 */

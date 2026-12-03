@@ -107,8 +107,11 @@ def scan_target(path: str, progress_cb=None) -> dict:
     return {"path": path, "files": file_count, "dirs": dir_count, "size": total_size}
 
 
-def clean_target(path: str, progress_cb=None, keep_subdirs: bool = True) -> dict:
-    """清理目录内的文件（不删除目录结构本身，keep_subdirs=True 时保留所有子目录）。"""
+def clean_target(path: str, progress_cb=None, keep_subdirs: bool = True, cancel=None) -> dict:
+    """清理目录内的文件（不删除目录结构本身，keep_subdirs=True 时保留所有子目录）。
+
+    cancel: threading.Event，置位后不再往下删（已删掉的文件不回滚）。
+    """
     files_to_delete = []
     for root, _dirs, files in os.walk(path, onerror=lambda err: None):
         for name in files:
@@ -116,13 +119,19 @@ def clean_target(path: str, progress_cb=None, keep_subdirs: bool = True) -> dict
             if os.path.islink(full):
                 continue
             files_to_delete.append(full)
+        if cancel is not None and cancel.is_set():
+            break
 
     total = len(files_to_delete)
     deleted = failed = 0
     freed = 0
     errors = []
+    cancelled = False
 
     for index, full in enumerate(files_to_delete):
+        if cancel is not None and cancel.is_set():
+            cancelled = True
+            break
         size = 0
         try:
             size = os.path.getsize(full)
@@ -161,6 +170,8 @@ def clean_target(path: str, progress_cb=None, keep_subdirs: bool = True) -> dict
         "freed": freed,
         "removed_dirs": removed_dirs,
         "errors": errors,
+        "total": total,
+        "cancelled": cancelled,
     }
 
 
@@ -197,6 +208,112 @@ def clean_targets(targets, progress_cb=None) -> dict:
         "freed": sum(r["freed"] for r in results),
     }
     return summary
+
+
+class CleanJob:
+    """一次清理任务：按选中项顺序删，每 50 个文件回一次进度。
+
+    清理不想并发跑：同一块盘上多线程删只会让磁头乱跳，进度也不好看。
+    一项一项来，前端轮询 state() 就能画「已清理 N 项」和总体进度条。
+    """
+
+    def __init__(self, targets):
+        self.items = [{
+            "name": t["name"],
+            "path": t["path"],
+            "category": t.get("category") or "临时文件",
+            "status": "waiting",
+            "total": 0,
+            "done": 0,
+            "deleted": 0,
+            "failed": 0,
+            "freed": 0,
+            "error": "",
+        } for t in targets]
+        self.total_items = len(self.items)
+        self.done_items = 0
+        self.running = False
+        self.cancelled = False
+        self.started = 0.0
+        self.finished = 0.0
+        self._lock = threading.Lock()
+        self._cancel = threading.Event()
+        self._thread = None
+
+    def start(self):
+        if self._thread:
+            return self.state()
+        self.running = True
+        self.started = time.time()
+        self._thread = threading.Thread(target=self._run, name="disk-clean", daemon=True)
+        self._thread.start()
+        return self.state()
+
+    def cancel(self):
+        self._cancel.set()
+        with self._lock:
+            self.cancelled = True
+        return self.state()
+
+    def _run(self):
+        try:
+            for index in range(len(self.items)):
+                if self._cancel.is_set():
+                    break
+                self._one(index)
+        finally:
+            with self._lock:
+                self.running = False
+                self.finished = time.time()
+
+    def _one(self, index):
+        item = self.items[index]
+        with self._lock:
+            item["status"] = "cleaning"
+
+        def progress(detail):
+            with self._lock:
+                if detail.get("total"):
+                    item["total"] = detail["total"]
+                item["done"] = int(detail.get("done") or 0)
+                item["deleted"] = int(detail.get("deleted") or 0)
+                item["freed"] = int(detail.get("freed") or 0)
+
+        try:
+            result = clean_target(item["path"], progress_cb=progress, cancel=self._cancel)
+            with self._lock:
+                item["status"] = "cancel" if result["cancelled"] else "done"
+                item["total"] = result["total"]
+                item["done"] = result["deleted"] + result["failed"]
+                item["deleted"] = result["deleted"]
+                item["failed"] = result["failed"]
+                item["freed"] = result["freed"]
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                item["status"] = "error"
+                item["error"] = "%s: %s" % (type(exc).__name__, exc)
+        finally:
+            with self._lock:
+                self.done_items += 1
+
+    def state(self):
+        with self._lock:
+            start = self.started or time.time()
+            end = self.finished or time.time()
+            return {
+                "running": self.running,
+                "finished": bool(self.finished),
+                "cancelled": self.cancelled,
+                "total": self.total_items,
+                "done": self.done_items,
+                "filesTotal": sum(item["total"] for item in self.items),
+                "filesDone": sum(item["done"] for item in self.items),
+                "deleted": sum(item["deleted"] for item in self.items),
+                "failed": sum(item["failed"] for item in self.items),
+                "freed": sum(item["freed"] for item in self.items),
+                "elapsed": round(max(end - start, 0.0), 1),
+                "items": [dict(item) for item in self.items],
+            }
 
 
 class ScanJob:
