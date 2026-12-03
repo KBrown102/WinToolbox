@@ -1157,6 +1157,18 @@ center 只在正中一块，正好被组件卡片盖住。
 `disk_targets` 多回一个 `category` 字段，归类在 `disk_cleaner.CATEGORY_ORDER` 里定，加新目标时
 顺手填类别即可。
 
+### 产物与发版
+
+| 产物 | 大小 | SHA-256 |
+| --- | --- | --- |
+| `dist\WinToolbox.exe`（便携版） | 39949680 B | `73e0da2db54c901751dbb31eedd0fd29aeedd193bc18226235b77eea8f1ed702` |
+| `dist\WinToolbox\WinToolbox.exe`（目录版） | 8809256 B | `a1fea674e2d5fd26c25a0a4a559b61a4dc3673773eaed39f3bb3b8d0acdec774` |
+| `dist\WinToolbox-Setup-3.3.0.0.exe`（安装包） | 29495720 B | `ec64bcc8b8d56875c258b3f18197d54bbf426a89029ee57d27ca4c5e77caa921` |
+
+三个产物都盖了 `CN=WildCode` 自签证书 + DigiCert 时间戳。发在
+<https://github.com/KBrown102/WinToolbox/releases/tag/v3.3.0.0>，上传的是安装包与便携版，
+GitHub 回读的 sha256 与本地一致。
+
 ## 9. 常见问题
 
 
